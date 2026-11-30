@@ -26,7 +26,9 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
     /** 字典存在模型的 metadata 裡；前面補 blank、最後補空白（同 RapidOCR） */
     private val chars: List<String> = run {
         val raw = rec.metadata.customMetadata["character"] ?: error("辨識模型缺少字典")
-        listOf("blank") + raw.split("\n") + listOf(" ")
+        // 同 Python splitlines()：結尾的換行不能多出一個空字元，否則「空白」會對錯位置、英文字全黏在一起
+        val dict = raw.replace("\r\n", "\n").split("\n").dropLastWhile { it.isEmpty() }
+        listOf("blank") + dict + listOf(" ")
     }
 
     var maxSide = 960

@@ -32,7 +32,8 @@ class OcrCoreTest {
         return img
     }
 
-    private fun norm(s: String) = s.filter { it.isLetterOrDigit() }.lowercase()
+    /** 保留空白（英文等語言字和字之間的空白也要對），只去掉標點 */
+    private fun norm(s: String) = s.filter { it.isLetterOrDigit() || it == ' ' }.replace(Regex(" +"), " ").trim().lowercase()
 
     /** 編輯距離算正確率 */
     private fun acc(a: String, b: String): Double {
