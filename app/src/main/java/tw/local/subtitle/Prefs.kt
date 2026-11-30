@@ -25,7 +25,7 @@ object Prefs {
     const val MODEL = "gemini_model"
     const val SAVER = "saver"            // 省額度模式
     const val RECOG = "recognizer"       // 指定語音服務 component
-    const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     val engine get() = str(ENGINE, "offline")
     val lang get() = str(LANG, "en")
