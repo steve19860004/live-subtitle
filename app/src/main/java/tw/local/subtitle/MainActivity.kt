@@ -198,7 +198,21 @@ class MainActivity : Activity() {
                         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.tts"))) }
                             .onFailure { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.tts"))) }
                     }
-                } else txt("語音服務：${svc.packageName}", 13f, ok)
+                } else {
+                    txt("語音服務：${svc.packageName}", 13f, ok)
+                    status("語音服務的麥克風權限", OfflineEngine.micGranted(this@MainActivity, svc.packageName)) {
+                        if (Shell.ready()) {
+                            App.bg {
+                                Shell.exec("pm grant ${svc.packageName} android.permission.RECORD_AUDIO")
+                                Shell.exec("appops set ${svc.packageName} RECORD_AUDIO allow")
+                                App.ui { toast("已用 Shizuku 開啟"); render() }
+                            }
+                        } else {
+                            toast("請在下一頁：權限 → 麥克風 → 允許")
+                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${svc.packageName}")))
+                        }
+                    }
+                }
                 val all = OfflineEngine.services(this@MainActivity)
                 if (all.size > 1) btn("切換語音服務") {
                     val names = all.map { it.packageName }.toTypedArray()

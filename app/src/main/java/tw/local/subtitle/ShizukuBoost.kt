@@ -10,10 +10,13 @@ object ShizukuBoost {
             "pm grant $p android.permission.RECORD_AUDIO",
             "pm grant $p android.permission.POST_NOTIFICATIONS",
             "dumpsys deviceidle whitelist +$p",
-        )
+        ) + (OfflineEngine.pick(App.app)?.packageName?.let { g ->
+            // 語音服務也要能用麥克風權限，否則會回「缺少權限」
+            listOf("pm grant $g android.permission.RECORD_AUDIO", "appops set $g RECORD_AUDIO allow")
+        } ?: emptyList())
         var ok = 0
         val fails = mutableListOf<String>()
-        for (c in cmds) { val r = Shell.exec(c); if (r.ok) ok++ else fails += c.substringBefore(" $p").substringAfterLast(' ') }
+        for (c in cmds) { val r = Shell.exec(c); if (r.ok) ok++ else fails += c.split(' ').getOrElse(3) { c } }
         return if (fails.isEmpty()) "已用 Shizuku 完成授權（$ok 項），之後開字幕不會再跳確認視窗"
                else "完成 $ok 項，失敗：${fails.joinToString()}"
     }

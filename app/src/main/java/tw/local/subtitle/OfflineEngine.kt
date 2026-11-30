@@ -49,6 +49,10 @@ class OfflineEngine(private val ctx: Context) : Engine {
             ctx.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
                 .map { ComponentName(it.serviceInfo.packageName, it.serviceInfo.name) }
 
+        /** 語音服務本身有沒有麥克風權限（陸版常被關掉，會造成「缺少權限」錯誤） */
+        fun micGranted(ctx: Context, pkg: String) =
+            ctx.packageManager.checkPermission(android.Manifest.permission.RECORD_AUDIO, pkg) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
         fun pick(ctx: Context): ComponentName? {
             val all = services(ctx)
             Prefs.str(Prefs.RECOG).takeIf { it.isNotEmpty() }?.let { s ->
@@ -223,7 +227,10 @@ class OfflineEngine(private val ctx: Context) : Engine {
                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
                     { if (auto) { noMatch = 3; rotateLang(); restartSoon(); return }
                       Overlay.notice("語音服務不支援${Prefs.langLabel(cur)}，請在 Google 語音服務下載該語言"); restartSoon(8000) }
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> Overlay.notice("語音服務缺少權限")
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                    Overlay.notice("Google 語音服務沒有麥克風權限：回 App 按「開啟語音服務的麥克風權限」")
+                    restartSoon(10_000)
+                }
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> restartSoon(1500)
                 else -> onFail("語音辨識錯誤（代碼 $e）")
             }
