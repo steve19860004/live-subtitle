@@ -68,36 +68,66 @@ class SenseVoiceEngine : Engine {
             sileroVadModelConfig = SileroVadModelConfig(
                 model = "silero_vad.onnx",
                 threshold = 0.45f,
-                minSilenceDuration = 0.3f,
+                minSilenceDuration = 0.25f,
                 minSpeechDuration = 0.25f,
                 windowSize = 512,
-                maxSpeechDuration = 7.0f, // 一直講不停也每 7 秒出一句
+                maxSpeechDuration = 6.0f, // 一直講不停也每 6 秒定稿一次
             ),
             sampleRate = 16000, numThreads = 1,
         ))
         Overlay.notice("辨識引擎就緒，等待影片聲音…")
         val win = 512
         var buf = FloatArray(0)
+        // 正在講的這一句（含一點前置聲音），用來「邊講邊出字」
+        var live = FloatArray(0)
+        var preRoll = FloatArray(0)
+        var lastPartial = 0L
+        var liveShown = false
+        fun decode(samples: FloatArray): Pair<String, String> {
+            val st = rec.createStream()
+            st.acceptWaveform(samples, 16000)
+            rec.decode(st)
+            val r = rec.getResult(st)
+            st.release()
+            return r.text.replace(Regex("<\\|[^|]*\\|>"), "").trim() to r.lang
+        }
         try {
             while (running) {
-                val chunk = q.poll(300, TimeUnit.MILLISECONDS) ?: continue
+                val chunk = q.poll(200, TimeUnit.MILLISECONDS) ?: continue
                 buf += chunk
                 var off = 0
                 while (buf.size - off >= win) {
                     vad.acceptWaveform(buf.copyOfRange(off, off + win)); off += win
                 }
                 buf = buf.copyOfRange(off, buf.size)
+
+                // 整句結束 → 用完整片段做最終辨識（較準）
+                var finished = false
                 while (!vad.empty()) {
-                    val seg = vad.front(); vad.pop()
-                    if (q.size > 60) continue // 落後超過約 6 秒：跳過舊句子
-                    val s = rec.createStream()
-                    s.acceptWaveform(seg.samples, 16000)
-                    rec.decode(s)
-                    val r = rec.getResult(s)
-                    s.release()
-                    val text = r.text.replace(Regex("<\\|[^|]*\\|>"), "").trim()
+                    val seg = vad.front(); vad.pop(); finished = true
+                    if (q.size > 40) continue // 落後超過約 4 秒：跳過舊句子
+                    val (text, tag) = decode(seg.samples)
                     if (text.isEmpty() || text.all { !it.isLetterOrDigit() }) continue
-                    deliver(text, r.lang)
+                    deliver(text, tag, final = true, wasLive = liveShown)
+                }
+                if (finished) { live = FloatArray(0); liveShown = false; continue }
+
+                // 還在講 → 每 0.6 秒先辨識目前這段，立刻顯示
+                if (vad.isSpeechDetected()) {
+                    if (live.isEmpty()) live = preRoll
+                    live += chunk
+                    if (live.size > 16000 * 8) live = live.copyOfRange(live.size - 16000 * 8, live.size)
+                    val now = System.currentTimeMillis()
+                    if (live.size >= 8000 && now - lastPartial >= 600 && q.size < 5) {
+                        lastPartial = now
+                        val (text, tag) = decode(live)
+                        if (text.isNotEmpty() && text.any { it.isLetterOrDigit() }) {
+                            deliver(text, tag, final = false, wasLive = true); liveShown = true
+                        }
+                    }
+                } else {
+                    live = FloatArray(0)
+                    preRoll = (preRoll + chunk).let { if (it.size > 4800) it.copyOfRange(it.size - 4800, it.size) else it }
                 }
             }
         } finally {
@@ -114,15 +144,23 @@ class SenseVoiceEngine : Engine {
         }
     }
 
-    private fun deliver(text: String, tag: String) {
+    @Volatile private var seq = 0
+
+    /** final=false 是「講到一半」的即時字幕；舊的翻譯結果晚回來就丟掉 */
+    private fun deliver(text: String, tag: String, final: Boolean, wasLive: Boolean) {
         val l = langOf(tag, text)
-        if (l == "zh") { Overlay.sentence("", S2T.convert(text)); return }
+        val my = ++seq
+        fun show(orig: String, zh: String) {
+            if (my != seq) return
+            if (final) Overlay.sentence(orig, zh, wasLive) else Overlay.live(orig, zh)
+        }
+        if (l == "zh") { show("", S2T.convert(text)); return }
         App.ui {
             val t = translators[l]
-            if (t == null || l !in ready) { prepareTranslator(l); Overlay.sentence(text, ""); return@ui }
+            if (t == null || l !in ready) { prepareTranslator(l); show(text, ""); return@ui }
             t.translate(text)
-                .addOnSuccessListener { zh -> App.bg { Overlay.sentence(text, S2T.convert(zh)) } }
-                .addOnFailureListener { Overlay.sentence(text, "") }
+                .addOnSuccessListener { zh -> App.bg { show(text, S2T.convert(zh)) } }
+                .addOnFailureListener { show(text, "") }
         }
     }
 

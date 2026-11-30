@@ -123,15 +123,29 @@ object Overlay {
     }
 
     /** 一句完整字幕：切成「一行放得下」的段落依序播放 */
-    fun sentence(orig0: String, zh: String) = App.ui {
+    /** 邊講邊出字：直接蓋掉目前顯示，只顯示最新的尾端（一行） */
+    fun live(orig: String, zh: String) = App.ui {
+        val z = zhLine ?: return@ui; val o = origLine ?: return@ui
+        queue.clear(); App.main.removeCallbacks(nextTask); showing = false
+        val oo = if (orig.trim() == zh.trim()) "" else orig
+        z.set(z.tail(zh.ifBlank { oo }))
+        o.set(if (Prefs.bool(Prefs.BILINGUAL, true) && zh.isNotBlank()) o.tail(oo) else "")
+        App.main.removeCallbacks(hideTask); App.main.postDelayed(hideTask, 4000)
+    }
+
+    /** wasLive=true：前面已經邊講邊顯示過，最終版只留最後一段，避免倒回去重播 */
+    fun sentence(orig0: String, zh: String, wasLive: Boolean = false) = App.ui {
         val z = zhLine ?: return@ui; val o = origLine ?: return@ui
         if (zh.isBlank() && orig0.isBlank()) return@ui
         val orig = if (orig0.trim() == zh.trim()) "" else orig0
         val zParts = z.split(zh.ifBlank { orig })
         val oParts = splitProportional(o, orig, zParts.size)
-        if (queue.size > 4) queue.clear() // 落後太多就跳到最新
+        // 新句子進來就丟掉還沒播的舊段落，保持即時
+        queue.clear(); App.main.removeCallbacks(nextTask); showing = false
+        val start = if (wasLive) (zParts.size - 1).coerceAtLeast(0) else 0
         zParts.forEachIndexed { i, s ->
-            val ms = (900 + s.length * 170L).coerceIn(1300, 4500)
+            if (i < start) return@forEachIndexed
+            val ms = (700 + s.length * 150L).coerceIn(1000, 4000)
             queue.addLast(Part(s, oParts.getOrElse(i) { "" }, ms))
         }
         pump()
