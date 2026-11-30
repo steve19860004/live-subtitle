@@ -112,16 +112,36 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
                 val shape = o.info.shape // [1, T, C]
                 val T = shape[1].toInt(); val C = shape[2].toInt()
                 val fb = o.floatBuffer
-                val sb = StringBuilder(); var last = -1; var ps = 0f; var pn = 0
+                val out = ArrayList<String>(); val pos = ArrayList<Int>()
+                var last = -1; var ps = 0f; var pn = 0
                 for (i in 0 until T) {
                     var best = 0; var bv = -Float.MAX_VALUE
                     for (c in 0 until C) { val v = fb.get(i * C + c); if (v > bv) { bv = v; best = c } }
-                    if (best != 0 && best != last && best < chars.size) { sb.append(chars[best]); ps += bv; pn++ }
+                    if (best != 0 && best != last && best < chars.size) { out += chars[best]; pos += i; ps += bv; pn++ }
                     last = best
                 }
-                sb.toString() to (if (pn > 0) ps / pn else 0f)
+                addSpaces(out, pos) to (if (pn > 0) ps / pn else 0f)
             }
         }
+    }
+
+    /**
+     * 模型常把英文單字黏在一起（沒輸出空白）：用字和字在畫面上的間距補回空白。
+     * 只用在拉丁、西里爾、韓文這些字和字之間本來就有空白的文字；中文、日文不加。
+     */
+    private fun addSpaces(out: List<String>, pos: List<Int>): String {
+        val text = out.joinToString("")
+        if (out.size < 4 || out.contains(" ")) return text
+        val spaced = text.count { it in 'a'..'z' || it in 'A'..'Z' || it in '\u0400'..'\u04FF' || it in '\uAC00'..'\uD7AF' }
+        if (spaced < text.length / 2) return text
+        val gaps = (1 until pos.size).map { pos[it] - pos[it - 1] }
+        val med = gaps.sorted()[gaps.size / 2].coerceAtLeast(1)
+        val sb = StringBuilder(out[0])
+        for (i in 1 until out.size) {
+            if (gaps[i - 1] >= maxOf(med * 1.8f, med + 2f)) sb.append(' ')
+            sb.append(out[i])
+        }
+        return sb.toString()
     }
 
     /** 裁切＋雙線性縮放 → CHW、BGR、(v/255-0.5)/0.5 */
