@@ -78,8 +78,17 @@ class GeminiEngine : Engine {
     private fun request(pcm: ByteArray) {
         val key = Prefs.str(Prefs.KEY).trim()
         val model = Prefs.str(Prefs.MODEL, Prefs.DEFAULT_MODEL).trim().ifEmpty { Prefs.DEFAULT_MODEL }
-        val prompt = """這是一段影片的聲音（主要語言應是${Prefs.langLabel()}）。
-請聽寫其中的對白原文，並翻譯成「台灣繁體中文」字幕：口語自然、用台灣慣用詞、不要用簡體字、不要加註解。
+        val lang = Prefs.lang
+        val langLine = when (lang) {
+            "auto" -> "語言請你自行判斷（可能是英文、日文、韓文、中文或其他語言）。"
+            else -> "主要語言應是${Prefs.langLabel(lang)}。"
+        }
+        val task = if (lang == "zh")
+            "這是中文影片：請把對白直接聽寫成「台灣繁體中文」字幕（不要簡體字、用台灣慣用詞），orig 填空字串。"
+        else
+            "請聽寫其中的對白原文，並翻譯成「台灣繁體中文」字幕：口語自然、用台灣慣用詞、不要用簡體字、不要加註解。若原文本身就是中文，zh 直接用繁體聽寫，orig 填空字串。"
+        val prompt = """這是一段影片的聲音。$langLine
+$task
 上一句字幕是：「$lastZh」（只供理解上下文，不要重複翻譯）。
 只回 JSON：{"orig":"原文","zh":"繁體中文字幕"}。若只有音樂、雜音或聽不清楚，回 {"orig":"","zh":""}。"""
         val body = JSONObject()

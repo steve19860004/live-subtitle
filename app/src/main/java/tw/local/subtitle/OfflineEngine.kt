@@ -27,7 +27,12 @@ import java.util.concurrent.TimeUnit
  */
 class OfflineEngine(private val ctx: Context) : Engine {
     private var rec: SpeechRecognizer? = null
-    private var translator: Translator? = null
+    private val translators = HashMap<String, Translator>()
+    private val ready = HashSet<String>()
+    private val auto = Prefs.lang == "auto"
+    /** 目前辨識語言（自動模式會隨偵測結果切換） */
+    @Volatile private var cur = if (auto) Prefs.str("auto_last", "en") else Prefs.lang
+    private var noMatch = 0
     @Volatile private var out: OutputStream? = null
     private var readFd: ParcelFileDescriptor? = null
     private val q = LinkedBlockingQueue<ByteArray>(80)
@@ -35,7 +40,6 @@ class OfflineEngine(private val ctx: Context) : Engine {
     private var writer: Thread? = null
     private var fails = 0
     private var lastOk = System.currentTimeMillis()
-    private var translateReady = false
 
     companion object {
         fun supported() = Build.VERSION.SDK_INT >= 33
@@ -60,7 +64,8 @@ class OfflineEngine(private val ctx: Context) : Engine {
         running = true
         if (!supported()) { Overlay.notice("免費模式需 Android 13 以上，請改用 Gemini 模式"); return }
         if (pick(ctx) == null) { Overlay.notice("找不到 Google 語音服務，請先安裝「Speech Services by Google」"); return }
-        prepareTranslator()
+        if (auto) Overlay.notice("自動偵測語言中（英／日／韓／中）…")
+        prepareTranslator(cur)
         writer = Thread {
             while (running) {
                 val b = q.poll(300, TimeUnit.MILLISECONDS) ?: continue
@@ -71,14 +76,35 @@ class OfflineEngine(private val ctx: Context) : Engine {
         App.ui { startListening() }
     }
 
-    private fun prepareTranslator() {
-        val src = when (Prefs.lang) { "ja" -> TranslateLanguage.JAPANESE; "ko" -> TranslateLanguage.KOREAN; else -> TranslateLanguage.ENGLISH }
-        val t = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(src).setTargetLanguage(TranslateLanguage.CHINESE).build())
-        translator = t
-        Overlay.notice("準備${Prefs.langLabel()}翻譯模型中（第一次約 30MB）…")
+    private fun mlLang(l: String) = when (l) { "ja" -> TranslateLanguage.JAPANESE; "ko" -> TranslateLanguage.KOREAN; else -> TranslateLanguage.ENGLISH }
+
+    /** 準備某語言→中文的翻譯模型（第一次會下載），中文不需要翻譯 */
+    private fun prepareTranslator(l: String) {
+        if (l == "zh" || translators.containsKey(l)) return
+        val t = Translation.getClient(TranslatorOptions.Builder().setSourceLanguage(mlLang(l)).setTargetLanguage(TranslateLanguage.CHINESE).build())
+        translators[l] = t
+        Overlay.notice("準備${Prefs.langLabel(l)}翻譯模型中（第一次約 30MB）…")
         t.downloadModelIfNeeded(DownloadConditions.Builder().build())
-            .addOnSuccessListener { translateReady = true; Overlay.notice("翻譯模型就緒，開始上字幕") }
-            .addOnFailureListener { Overlay.notice("翻譯模型下載失敗：請確認網路能連 Google，或改用 Gemini 模式") }
+            .addOnSuccessListener { ready += l; Overlay.notice("${Prefs.langLabel(l)}翻譯模型就緒") }
+            .addOnFailureListener { translators.remove(l); Overlay.notice("翻譯模型下載失敗：請確認網路能連 Google，或改用 Gemini 模式") }
+    }
+
+    /** 從辨識出的文字判斷語言（看文字種類） */
+    private fun guessLang(t: String): String {
+        var kana = 0; var hangul = 0; var han = 0; var latin = 0
+        for (c in t) when (c) {
+            in '\u3040'..'\u30ff' -> kana++
+            in '\uac00'..'\ud7af', in '\u1100'..'\u11ff' -> hangul++
+            in '\u4e00'..'\u9fff' -> han++
+            in 'a'..'z', in 'A'..'Z' -> latin++
+        }
+        return when {
+            kana > 0 -> "ja"
+            hangul > 0 -> "ko"
+            han > 0 && han >= latin -> "zh"
+            latin > 0 -> "en"
+            else -> cur
+        }
     }
 
     override fun feed(pcm: ByteArray, len: Int) {
@@ -107,7 +133,15 @@ class OfflineEngine(private val ctx: Context) : Engine {
         r.setRecognitionListener(listener)
         val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.langTag())
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Prefs.langTag(cur))
+            if (auto && Build.VERSION.SDK_INT >= 34) {
+                // 讓 Google 語音服務自動偵測並切換語言
+                val tags = ArrayList(Prefs.autoLangs.map { Prefs.langTag(it) })
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, tags)
+                putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH, RecognizerIntent.LANGUAGE_SWITCH_HIGH_PRECISION)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, tags)
+            }
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, pipe[0])
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
@@ -131,15 +165,34 @@ class OfflineEngine(private val ctx: Context) : Engine {
         } else restartSoon(600)
     }
 
+    private fun setCur(l: String) {
+        if (l == cur) return
+        cur = l
+        Prefs.put("auto_last", l)
+        prepareTranslator(l)
+        Overlay.notice("偵測到${Prefs.langLabel(l)}")
+    }
+
     private fun handleFinal(b: Bundle?) {
         val text = b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
         if (text.isEmpty()) return
-        lastOk = System.currentTimeMillis(); fails = 0
-        val t = translator
-        if (t == null || !translateReady) { Overlay.sentence(text, ""); return }
+        lastOk = System.currentTimeMillis(); fails = 0; noMatch = 0
+        val l = if (auto) guessLang(text).also { setCur(it) } else cur
+        if (l == "zh") { App.bg { Overlay.sentence("", S2T.convert(text)) }; return }
+        val t = translators[l]
+        if (t == null || l !in ready) { prepareTranslator(l); Overlay.sentence(text, ""); return }
         t.translate(text)
             .addOnSuccessListener { zh -> App.bg { val tw = S2T.convert(zh); Overlay.sentence(text, tw) } }
             .addOnFailureListener { Overlay.sentence(text, "") }
+    }
+
+    /** 自動模式：一直辨識不到就換下一個語言試試（語音服務不支援自動偵測時的備案） */
+    private fun rotateLang() {
+        if (!auto) return
+        if (++noMatch < 3) return
+        noMatch = 0
+        val list = Prefs.autoLangs
+        setCur(list[(list.indexOf(cur) + 1) % list.size])
     }
 
     private val listener = object : RecognitionListener {
@@ -154,13 +207,22 @@ class OfflineEngine(private val ctx: Context) : Engine {
         }
         override fun onSegmentResults(b: Bundle) { handleFinal(b) }
         override fun onEndOfSegmentedSession() { restartSoon() }
+        override fun onLanguageDetection(b: Bundle) {
+            val tag = b.getString(SpeechRecognizer.DETECTED_LANGUAGE) ?: return
+            val conf = b.getInt(SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL, 0)
+            if (conf < SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_CONFIDENT) return
+            val l = Prefs.autoLangs.firstOrNull { tag.startsWith(it) || (it == "zh" && (tag.startsWith("cmn") || tag.startsWith("yue"))) } ?: return
+            if (auto) setCur(l)
+        }
         override fun onResults(b: Bundle?) { handleFinal(b); restartSoon() }
         override fun onError(e: Int) {
             if (!running) return
             when (e) {
-                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restartSoon()
+                SpeechRecognizer.ERROR_NO_MATCH -> { rotateLang(); restartSoon() }
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> restartSoon()
                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
-                    { Overlay.notice("語音服務不支援${Prefs.langLabel()}，請在 Google 語音服務下載該語言"); restartSoon(8000) }
+                    { if (auto) { noMatch = 3; rotateLang(); restartSoon(); return }
+                      Overlay.notice("語音服務不支援${Prefs.langLabel(cur)}，請在 Google 語音服務下載該語言"); restartSoon(8000) }
                 SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> Overlay.notice("語音服務缺少權限")
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> restartSoon(1500)
                 else -> onFail("語音辨識錯誤（代碼 $e）")
@@ -171,6 +233,6 @@ class OfflineEngine(private val ctx: Context) : Engine {
     override fun stop() {
         running = false
         App.ui { runCatching { rec?.cancel(); rec?.destroy() }; rec = null; closePipe() }
-        runCatching { translator?.close() }
+        translators.values.forEach { runCatching { it.close() } }
     }
 }

@@ -123,9 +123,10 @@ object Overlay {
     }
 
     /** 一句完整字幕：切成「一行放得下」的段落依序播放 */
-    fun sentence(orig: String, zh: String) = App.ui {
+    fun sentence(orig0: String, zh: String) = App.ui {
         val z = zhLine ?: return@ui; val o = origLine ?: return@ui
-        if (zh.isBlank() && orig.isBlank()) return@ui
+        if (zh.isBlank() && orig0.isBlank()) return@ui
+        val orig = if (orig0.trim() == zh.trim()) "" else orig0
         val zParts = z.split(zh.ifBlank { orig })
         val oParts = splitProportional(o, orig, zParts.size)
         if (queue.size > 4) queue.clear() // 落後太多就跳到最新

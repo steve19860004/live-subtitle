@@ -14,7 +14,7 @@ object Prefs {
 
     // 設定鍵
     const val ENGINE = "engine"          // offline / gemini
-    const val LANG = "lang"              // en / ja / ko
+    const val LANG = "lang"              // en / ja / ko / zh / auto
     const val BILINGUAL = "bilingual"    // 中＋原文
     const val FONT = "font"              // 0 黑體 1 明體 2 粗黑
     const val SIZE = "size"              // sp
@@ -30,6 +30,8 @@ object Prefs {
     val engine get() = str(ENGINE, "offline")
     val lang get() = str(LANG, "en")
 
-    fun langLabel(l: String = lang) = when (l) { "ja" -> "日文"; "ko" -> "韓文"; else -> "英文" }
-    fun langTag(l: String = lang) = when (l) { "ja" -> "ja-JP"; "ko" -> "ko-KR"; else -> "en-US" }
+    fun langLabel(l: String = lang) = when (l) { "ja" -> "日文"; "ko" -> "韓文"; "zh" -> "中文"; "auto" -> "自動偵測"; else -> "英文" }
+    fun langTag(l: String = lang) = when (l) { "ja" -> "ja-JP"; "ko" -> "ko-KR"; "zh" -> "zh-TW"; else -> "en-US" }
+    /** 自動偵測時輪流嘗試的語言 */
+    val autoLangs = listOf("en", "ja", "ko", "zh")
 }

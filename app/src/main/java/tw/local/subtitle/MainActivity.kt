@@ -178,7 +178,12 @@ class MainActivity : Activity() {
         card {
             title("③ 影片語言與辨識引擎")
             txt("影片原文", 13.5f, tSub)
-            radios(listOf("en" to "英文", "ja" to "日文", "ko" to "韓文"), Prefs.LANG, "en") { restartHint() }
+            radios(listOf(
+                "auto" to "自動偵測（英／日／韓／中，自動判斷）",
+                "en" to "英文", "ja" to "日文", "ko" to "韓文",
+                "zh" to "中文（簡體、大陸片直接轉成繁體字幕）"
+            ), Prefs.LANG, "en") { restartHint() }
+            hint("確定是哪種語言時直接選它最準；自動偵測在 Gemini 模式最準，免費模式要看手機的 Google 語音服務是否支援自動偵測（Android 14 以上較好）。")
             txt("引擎", 13.5f, tSub)
             radios(listOf(
                 "offline" to "免費離線（Google 語音服務＋裝置上翻譯，不限次數）",
