@@ -108,7 +108,7 @@ class SenseVoiceEngine : Engine {
                     if (q.size > 40) continue // 落後超過約 4 秒：跳過舊句子
                     val (text, tag) = decode(seg.samples)
                     if (text.isEmpty() || text.all { !it.isLetterOrDigit() }) continue
-                    deliver(text, tag, final = true, wasLive = liveShown)
+                    deliver(text, tag, final = true, wasLive = liveShown, dur = seg.samples.size / 16000f)
                 }
                 if (finished) { live = FloatArray(0); liveShown = false; continue }
 
@@ -148,12 +148,12 @@ class SenseVoiceEngine : Engine {
     @Volatile private var seq = 0
 
     /** final=false 是「講到一半」的即時字幕；舊的翻譯結果晚回來就丟掉 */
-    private fun deliver(text: String, tag: String, final: Boolean, wasLive: Boolean) {
+    private fun deliver(text: String, tag: String, final: Boolean, wasLive: Boolean, dur: Float = 0f) {
         val l = langOf(tag, text)
         val my = ++seq
         fun show(orig: String, zh: String) {
             if (my != seq) return
-            if (final) Overlay.sentence(orig, zh, wasLive) else Overlay.live(orig, zh)
+            if (final) { Overlay.sentence(orig, zh, wasLive); Transcript.add(orig, zh, dur) } else Overlay.live(orig, zh)
         }
         if (l == "zh") { show("", S2T.convert(text)); return }
         App.ui {

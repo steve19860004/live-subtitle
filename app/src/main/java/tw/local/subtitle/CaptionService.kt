@@ -91,6 +91,7 @@ class CaptionService : Service() {
             projection = mp
             runCatching { old?.stop() }
             paused = false
+            Transcript.begin()
             startCapture(mp)
             running = true; alive = true
             refreshTile()
@@ -166,6 +167,7 @@ class CaptionService : Service() {
 
     private fun shutdown() {
         stopCapture()
+        Transcript.end()
         runCatching { projection?.stop() }; projection = null
         Overlay.hide()
         running = false; alive = false; paused = false

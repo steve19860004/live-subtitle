@@ -254,6 +254,17 @@ class MainActivity : Activity() {
         }
 
         card {
+            title("⑤ 字幕紀錄")
+            toggle("自動記錄字幕（原文＋繁中，可匯出 TXT／SRT）", Transcript.KEY, true) { render() }
+            val list = Transcript.sessions()
+            if (list.isEmpty()) hint("還沒有紀錄。開字幕看影片後，這裡會出現每一次的字幕紀錄（保留最近 30 筆）。")
+            list.take(8).forEach { f ->
+                btn("📄 ${Transcript.label(f)}") { exportDialog(f) }
+            }
+            if (list.isNotEmpty()) hint("點一筆紀錄可匯出。時間從「開始字幕」那一刻起算，SRT 搭配原影片時可能需要在播放器微調時間。")
+        }
+
+        card {
             title("說明")
             hint("• 原理：用 Android 的「播放聲音擷取」拿到影片聲音 → 辨識 → 翻成台灣繁中 → 懸浮字幕。全程免 Root。\n" +
                 "• Netflix、Disney+ 等有版權保護的 App 會禁止擷取聲音，這些 App 無法上字幕。YouTube、瀏覽器、FB、IG 等一般都可以。\n" +
@@ -261,6 +272,22 @@ class MainActivity : Activity() {
                 "• vivo／iQOO：到「設定 → 電池 → 後台耗電管理」把本 App 設為允許；小米：設定 → 應用設定 → 本 App → 省電策略 → 無限制。")
             txt("版本 ${packageManager.getPackageInfo(packageName, 0).versionName}｜GPLv3 開源｜簡繁字典來自 OpenCC", 11.5f, tSub)
         }
+    }
+
+    private fun exportDialog(f: java.io.File) {
+        val opts = arrayOf("存成 TXT（閱讀用）", "存成 SRT 雙語字幕檔", "存成 SRT 只有中文", "分享 TXT（LINE／雲端…）", "分享 SRT 雙語", "刪除這筆紀錄")
+        AlertDialog.Builder(this).setTitle(Transcript.label(f)).setItems(opts) { _, i ->
+            runCatching {
+                when (i) {
+                    0 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "txt", Transcript.toTxt(f)))
+                    1 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, true)))
+                    2 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, false)))
+                    3 -> Transcript.share(this, f, "txt", Transcript.toTxt(f))
+                    4 -> Transcript.share(this, f, "srt", Transcript.toSrt(f, true))
+                    5 -> { f.delete(); render() }
+                }
+            }.onFailure { toast("失敗：${it.message}") }
+        }.show()
     }
 
     private fun preview() {

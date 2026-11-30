@@ -124,7 +124,7 @@ $task
             val j = runCatching { JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)) }.getOrNull() ?: return
             val orig = j.optString("orig").trim()
             val zh = S2T.convert(j.optString("zh").trim())
-            if (zh.isNotEmpty() || orig.isNotEmpty()) { lastZh = zh; Overlay.sentence(orig, zh) }
+            if (zh.isNotEmpty() || orig.isNotEmpty()) { lastZh = zh; Overlay.sentence(orig, zh); Transcript.add(orig, zh, pcm.size / (Engine.RATE * 2f)) }
         } catch (e: Exception) {
             if (running) Overlay.notice("網路連線失敗，重試中…")
         }
