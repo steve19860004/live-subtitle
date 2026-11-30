@@ -55,7 +55,8 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
                     Overlay.notice("第一次使用：下載文字辨識模型中（約 15～30MB）…")
                     OcrModels.download(l) { pct -> status = "下載文字辨識模型中… $pct%" }
                 }
-                ocr = OcrCore(OcrModels.det(l).path, OcrModels.rec(l).path, 4)
+                val dict = OcrCore.readDict(ctx.assets.open("ocr/" + OcrCore.dictFile(l)).bufferedReader().readText())
+                ocr = OcrCore(OcrModels.det(l).path, OcrModels.rec(l).path, dict, 4)
                 setup()
                 Overlay.notice("讀畫面字幕中：請把這行字幕拖到不會蓋住原字幕的地方")
             }.onFailure {

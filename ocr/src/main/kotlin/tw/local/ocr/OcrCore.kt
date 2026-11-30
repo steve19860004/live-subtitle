@@ -14,7 +14,7 @@ import kotlin.math.roundToInt
  *  偵測（DB）找出每一行字的位置 → 辨識（CTC）讀出文字。
  *  輸入是 ARGB 像素陣列（Android Bitmap.getPixels／Java BufferedImage.getRGB 的格式）。
  */
-class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseable {
+class OcrCore(detPath: String, recPath: String, dictLines: List<String>, threads: Int = 4) : AutoCloseable {
     data class Line(val text: String, val score: Float, val left: Int, val top: Int, val right: Int, val bottom: Int) {
         val height get() = bottom - top
     }
@@ -23,13 +23,12 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
     private val opts = OrtSession.SessionOptions().apply { setIntraOpNumThreads(threads) }
     private val det = env.createSession(detPath, opts)
     private val rec = env.createSession(recPath, opts)
-    /** 字典存在模型的 metadata 裡；前面補 blank、最後補空白（同 RapidOCR） */
-    private val chars: List<String> = run {
-        val raw = rec.metadata.customMetadata["character"] ?: error("辨識模型缺少字典")
-        // 同 Python splitlines()：結尾的換行不能多出一個空字元，否則「空白」會對錯位置、英文字全黏在一起
-        val dict = raw.replace("\r\n", "\n").split("\n").dropLastWhile { it.isEmpty() }
-        listOf("blank") + dict + listOf(" ")
-    }
+    /**
+     * 字典（同 RapidOCR：前面補 blank、最後補空白）。
+     * 注意：不能用 Java 版 onnxruntime 讀模型 metadata 裡的字典——表情符號等 4 位元組字元會被弄壞、
+     * 字數對不上，空白就會對錯位置。所以字典在編譯時先用 Python 抽出來，放在 App 裡。
+     */
+    private val chars: List<String> = listOf("blank") + dictLines + listOf(" ")
 
     var maxSide = 960
     /** 除錯用：最後一次的框數與每框原始辨識結果 */
@@ -126,31 +125,12 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
                     last = best
                 }
                 lastRaw = out.joinToString("|") + " pos=" + pos.joinToString(",") + " T=$T C=$C"
-                addSpaces(out, pos) to (if (pn > 0) ps / pn else 0f)
+                out.joinToString("") to (if (pn > 0) ps / pn else 0f)
             }
         }
     }
 
-    /**
-     * 模型常把英文單字黏在一起（沒輸出空白）：用字和字在畫面上的間距補回空白。
-     * 只用在拉丁、西里爾、韓文這些字和字之間本來就有空白的文字；中文、日文不加。
-     */
     private var lastRaw = ""
-
-    private fun addSpaces(out: List<String>, pos: List<Int>): String {
-        val text = out.joinToString("")
-        if (out.size < 4 || out.contains(" ")) return text
-        val spaced = text.count { it in 'a'..'z' || it in 'A'..'Z' || it in '\u0400'..'\u04FF' || it in '\uAC00'..'\uD7AF' }
-        if (spaced < text.length / 2) return text
-        val gaps = (1 until pos.size).map { pos[it] - pos[it - 1] }
-        val med = gaps.sorted()[gaps.size / 2].coerceAtLeast(1)
-        val sb = StringBuilder(out[0])
-        for (i in 1 until out.size) {
-            if (gaps[i - 1] >= maxOf(med * 1.8f, med + 2f)) sb.append(' ')
-            sb.append(out[i])
-        }
-        return sb.toString()
-    }
 
     /** 裁切＋雙線性縮放 → CHW、BGR、(v/255-0.5)/0.5 */
     private fun toChw(px: IntArray, w: Int, h: Int, cx: Int, cy: Int, cw: Int, ch: Int, ow: Int, oh: Int): FloatArray {
@@ -179,6 +159,11 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
     override fun close() { runCatching { det.close() }; runCatching { rec.close() }; runCatching { opts.close() } }
 
     companion object {
+        /** 讀字典檔：一行一個字（不能用 lines()，字典裡有全形空白等特殊字元） */
+        fun readDict(text: String): List<String> = text.replace("\r\n", "\n").split("\n").dropLastWhile { it.isEmpty() }
+
+        fun dictFile(lang: String) = recFile(lang) + ".dict.txt"
+
         private const val BASE = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx"
 
         /**
