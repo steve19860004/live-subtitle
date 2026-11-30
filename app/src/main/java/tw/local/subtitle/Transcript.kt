@@ -25,7 +25,7 @@ object Transcript {
     private var lastEnd = 0L
     private val lock = Any()
 
-    fun begin() = synchronized(lock) {
+    fun begin(): Unit = synchronized(lock) {
         if (!enabled()) { file = null; return }
         val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         file = File(dir, "$name.tsv")
@@ -33,13 +33,13 @@ object Transcript {
         prune()
     }
 
-    fun end() = synchronized(lock) {
+    fun end(): Unit = synchronized(lock) {
         file?.let { if (it.exists() && it.length() == 0L) it.delete() }
         file = null
     }
 
     /** 記錄一句定稿字幕；durSec = 這句聲音長度（不知道就給 0，用字數估） */
-    fun add(orig: String, zh: String, durSec: Float = 0f) = synchronized(lock) {
+    fun add(orig: String, zh: String, durSec: Float = 0f): Unit = synchronized(lock) {
         val f = file ?: return
         if (orig.isBlank() && zh.isBlank()) return
         val now = System.currentTimeMillis() - startMs
@@ -49,6 +49,7 @@ object Transcript {
         lastEnd = en
         fun clean(s: String) = s.replace('\t', ' ').replace('\n', ' ').trim()
         runCatching { f.appendText("$st\t$en\t${clean(orig)}\t${clean(zh)}\n") }
+        Unit
     }
 
     /** 只保留最近 30 筆 */
