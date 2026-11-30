@@ -3,5 +3,5 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.1.0" apply false
     id("org.jetbrains.kotlin.jvm") version "2.1.0" apply false
 }
-// 和 sherpa-onnx 2.0.3 內建的 libonnxruntime.so 同版（1.28.2），兩者共用同一個 .so
-extra["ortVersion"] = "1.28.2"
+// 讀畫面文字辨識用的 onnxruntime（sherpa-onnx 改用靜態連結版，不會互相衝突）
+extra["ortVersion"] = "1.28.0"

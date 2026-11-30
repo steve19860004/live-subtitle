@@ -36,8 +36,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = false; checkReleaseBuilds = false }
     androidResources { noCompress += listOf("txt", "onnx") }
-    // sherpa-onnx 和 onnxruntime-android 都帶 libonnxruntime.so（同為 1.28.2），只留一份
-    packaging { jniLibs { pickFirsts += listOf("**/libonnxruntime.so") } }
 }
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
