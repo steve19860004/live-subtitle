@@ -4,4 +4,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "LiveSubtitle"
-include(":app")
+include(":app", ":ocr")

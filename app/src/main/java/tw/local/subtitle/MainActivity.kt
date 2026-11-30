@@ -208,7 +208,7 @@ class MainActivity : Activity() {
                 "screen" to "讀畫面字幕（影片本身有字幕時用，最準）"
             ), Prefs.SOURCE, "audio") { restartHint(); render() }
             if (Prefs.source == "screen") {
-                hint("讀取影片上原本的字幕（例如 YouTube 的 CC 字幕、遊戲對話字幕），在手機上辨識文字後翻成繁中。講話很快、聽聲音辨識不準時特別好用。\n不需要 Shizuku、不需要無障礙，也不用下載 240MB 辨識模型。")
+                hint("讀取影片上原本的字幕（例如 YouTube 的 CC 字幕、遊戲對話字幕），在手機上辨識文字後翻成繁中。講話很快、聽聲音辨識不準時特別好用。\n不需要 Shizuku、不需要無障礙。第一次開會自動下載文字辨識模型（約 10～20MB）。")
                 toggle("自動找字幕位置（推薦）", Region.AUTO, true) { restartHint() }
                 btn("手動框選字幕範圍（按下後 5 秒內切到影片畫面）") {
                     if (!Overlay.canDraw(this@MainActivity)) { toast("請先到 ② 允許「顯示在其他 App 上層」"); return@btn }
@@ -228,7 +228,7 @@ class MainActivity : Activity() {
                     }.show()
             }
             hint(when {
-                Prefs.source == "screen" -> "讀畫面支援：中、英、日、韓、印地文，以及法、德、西、越、印尼等拉丁字母語言。俄文、阿拉伯文、泰文的文字暫時讀不到，請改用「聽聲音」。"
+                Prefs.source == "screen" -> "讀畫面支援：中、英、日、韓、俄、阿拉伯、印地、泰文，以及法、德、西、越、印尼等拉丁字母語言（和電腦版同一組 PP-OCRv5 辨識模型）。"
                 Prefs.engine == "gemini" -> "Gemini 可辨識幾乎所有語言。"
                 Prefs.lang in Prefs.senseLangs -> "中英日韓粵用 SenseVoice（快、可邊講邊出字）；其他語言會自動改用多語言模型。"
                 else -> "這個語言會用 Whisper 多語言模型（約 99 種語言），比較慢，講完一句才出字。"

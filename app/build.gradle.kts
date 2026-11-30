@@ -9,8 +9,8 @@ android {
         applicationId = "tw.local.subtitle"
         minSdk = 29
         targetSdk = 35
-        versionCode = 14
-        versionName = "1.6.1"
+        versionCode = 15
+        versionName = "1.7.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
@@ -36,16 +36,16 @@ android {
     kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = false; checkReleaseBuilds = false }
     androidResources { noCompress += listOf("txt", "onnx") }
+    // sherpa-onnx 和 onnxruntime-android 都帶 libonnxruntime.so（同為 1.28.2），只留一份
+    packaging { jniLibs { pickFirsts += listOf("**/libonnxruntime.so") } }
 }
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
-    implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
-    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
-    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
-    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
+    // 讀畫面文字辨識（PP-OCRv5，和電腦版同一組模型）
+    implementation(project(":ocr"))
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:${rootProject.extra["ortVersion"]}")
     implementation("androidx.core:core:1.13.1")
 }

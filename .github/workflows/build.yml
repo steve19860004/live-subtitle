@@ -39,6 +39,16 @@ jobs:
           test -f app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
           curl -fsSL -o app/src/main/assets/silero_vad.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
 
+      - name: OCR accuracy test（讀畫面字幕正確率 ≥ 90% 才發佈）
+        run: |
+          set -e
+          sudo apt-get install -y -q fonts-noto-cjk >/dev/null
+          mkdir -p ocr-models
+          B=https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5
+          curl -fsSL -o ocr-models/ch_PP-OCRv5_det_mobile.onnx $B/det/ch_PP-OCRv5_det_mobile.onnx
+          for m in ch en korean latin cyrillic; do curl -fsSL -o ocr-models/${m}_PP-OCRv5_rec_mobile.onnx $B/rec/${m}_PP-OCRv5_rec_mobile.onnx; done
+          gradle :ocr:test --stacktrace
+
       - name: Prepare signing key
         env:
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}

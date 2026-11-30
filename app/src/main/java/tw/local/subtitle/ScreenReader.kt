@@ -16,20 +16,11 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.WindowManager
-import com.google.android.gms.tasks.Tasks
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
-import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
-import com.google.mlkit.vision.text.japanese.JapaneseTextRecognizerOptions
-import com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import java.util.concurrent.TimeUnit
+import tw.local.ocr.OcrCore
 
 /**
  * 讀畫面字幕模式：
- *  用同一個「螢幕擷取」授權取得畫面 → 只看使用者框選的字幕範圍 → 手機上文字辨識（ML Kit）
+ *  用同一個「螢幕擷取」授權取得畫面 → 只看字幕範圍 → 手機上文字辨識（PP-OCRv5，和電腦版同一組模型）
  *  → 手機上翻譯 → 簡轉繁 → 懸浮字幕。
  *  不需要 Shizuku、不需要無障礙；影片本身有字幕（YouTube CC、遊戲對話字幕）時最準。
  */
@@ -43,7 +34,7 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
     @Volatile var paused = false
     @Volatile private var running = false
 
-    private var recognizer: TextRecognizer? = null
+    private var ocr: OcrCore? = null
 
     // 去重與穩定判斷
     private var lastHash = 0L
@@ -57,19 +48,20 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
         running = true
         val l = Prefs.lang
         if (l !in listOf("auto", "multi")) Tr.prepare(l)
-        if (l in listOf("ru", "uk", "ar", "th"))
-            Overlay.notice("讀畫面模式還不認得${Prefs.langLabel(l)}文字，請改用「聽聲音」")
         h.post {
             runCatching {
-                recognizer = TextRecognition.getClient(when (l) {
-                    "auto", "multi", "ja" -> JapaneseTextRecognizerOptions.Builder().build() // 日文辨識也認得漢字與英文字母
-                    "ko" -> KoreanTextRecognizerOptions.Builder().build()
-                    "zh", "yue" -> ChineseTextRecognizerOptions.Builder().build()
-                    "hi" -> DevanagariTextRecognizerOptions.Builder().build()
-                    else -> TextRecognizerOptions.DEFAULT_OPTIONS // 英法德西等拉丁字母語言
-                })
+                if (!OcrModels.ready(l)) {
+                    status = "下載文字辨識模型中…"
+                    Overlay.notice("第一次使用：下載文字辨識模型中（約 10～20MB）…")
+                    OcrModels.download(l) { pct -> status = "下載文字辨識模型中… $pct%" }
+                }
+                ocr = OcrCore(OcrModels.det.path, OcrModels.rec(l).path, 4)
                 setup()
-            }.onFailure { Overlay.notice("讀畫面啟動失敗：${it.message}"); running = false; return@post }
+                Overlay.notice("讀畫面字幕中：請把這行字幕拖到不會蓋住原字幕的地方")
+            }.onFailure {
+                status = "讀畫面啟動失敗：${it.message}"
+                Overlay.notice("讀畫面啟動失敗：${it.message}（請確認網路後重開）"); running = false; return@post
+            }
             tick()
         }
     }
@@ -79,7 +71,7 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
         h.post {
             runCatching { vd?.release() }; vd = null
             runCatching { reader?.close() }; reader = null
-            runCatching { recognizer?.close() }; recognizer = null
+            runCatching { ocr?.close() }; ocr = null
             thread.quitSafely()
         }
         Tr.closeAll()
@@ -87,14 +79,14 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
 
     private fun realSize(): Point = Region.screen(ctx)
 
-    /** 建立／依螢幕方向調整擷取畫面（用一半解析度，夠辨識字幕又省電） */
+    /** 建立／依螢幕方向調整擷取畫面（原始解析度，小字才不會認錯） */
     private fun setup() {
         val s = realSize()
-        val w = (s.x / 2) and 1.inv()
-        val hh = (s.y / 2) and 1.inv()
+        val w = s.x and 1.inv()
+        val hh = s.y and 1.inv()
         if (w == capW && hh == capH && vd != null) return
         val r = ImageReader.newInstance(w, hh, PixelFormat.RGBA_8888, 2)
-        val dpi = ctx.resources.displayMetrics.densityDpi / 2
+        val dpi = ctx.resources.displayMetrics.densityDpi
         val old = reader
         if (vd == null) {
             vd = mp.createVirtualDisplay("subtitle-ocr", w, hh, dpi,
@@ -153,7 +145,7 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
         val y = (rf.top * capH).toInt().coerceIn(0, capH - 2)
         val cw = ((rf.right - rf.left) * capW).toInt().coerceIn(2, capW - x)
         val ch = ((rf.bottom - rf.top) * capH).toInt().coerceIn(2, capH - y)
-        val crop = Bitmap.createBitmap(raw, x, y, cw, ch).copy(Bitmap.Config.ARGB_8888, true)
+        var crop = Bitmap.createBitmap(raw, x, y, cw, ch).copy(Bitmap.Config.ARGB_8888, true)
         raw.recycle()
 
         // 把自己的懸浮字幕塗黑，避免讀到自己翻出來的字
@@ -169,21 +161,28 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
         if (hash == lastHash) { crop.recycle(); idleCheck(); return }
         lastHash = hash
 
-        val rec = recognizer ?: return
-        val res = runCatching { Tasks.await(rec.process(InputImage.fromBitmap(crop, 0)), 3, TimeUnit.SECONDS) }
+        val engine = ocr ?: return
+        // 字幕範圍很矮時放大兩倍再辨識（小字比較不會認錯）
+        var scale = 1
+        if (!scanning && ch < 160) {
+            val big = Bitmap.createScaledBitmap(crop, cw * 2, ch * 2, true)
+            crop.recycle(); crop = big; scale = 2
+        }
+        val pxs = IntArray(crop.width * crop.height)
+        crop.getPixels(pxs, 0, crop.width, 0, 0, crop.width, crop.height)
+        val bw = crop.width; val bh = crop.height
         crop.recycle()
+        val res = runCatching { engine.run(pxs, bw, bh, 0.6f) }  // 信心太低的多半是認錯，丟掉
         if (res.isFailure) { status = "文字辨識失敗：${res.exceptionOrNull()?.message}"; return }
-        val all = res.getOrNull()?.textBlocks.orEmpty().flatMap { it.lines }
-            .filter { it.text.isNotBlank() && it.boundingBox != null }
-            .sortedBy { it.boundingBox!!.top }
+        val all = res.getOrThrow().map { OcrCore.Line(it.text, it.score, it.left / scale, it.top / scale, it.right / scale, it.bottom / scale) }
 
         val mode = if (!auto) "手動範圍" else if (band != null) "自動（已找到字幕位置）" else "自動找字幕位置中"
         val lines = if (scanning) detect(all, cw, ch, y) else all
         if (scanning && lines.isNotEmpty()) {
             // 連續兩次在差不多的高度找到字幕 → 鎖定這一帶，之後只讀這裡（較快、較省電）
-            val top = lines.minOf { it.boundingBox!!.top } + y
-            val bot = lines.maxOf { it.boundingBox!!.bottom } + y
-            val lh = lines.maxOf { it.boundingBox!!.height() }.coerceAtLeast(8)
+            val top = lines.minOf { it.top } + y
+            val bot = lines.maxOf { it.bottom } + y
+            val lh = lines.maxOf { it.height }.coerceAtLeast(8)
             val c = android.graphics.RectF(0.02f, (top - lh * 1.6f) / capH, 0.98f, (bot + lh * 0.8f) / capH)
             val prev = cand
             candHits = if (prev != null && Math.abs(prev.centerY() - c.centerY()) < 0.08f) candHits + 1 else 1
@@ -209,10 +208,10 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
 
         // 同一句連續讀到兩次才送出（避免逐字跳出的字幕一直重翻）；一直變動時最多 2.5 秒送一次
         val now = System.currentTimeMillis()
-        val stable = key == prevKey || scanning
+        val stable = key == prevKey
         prevKey = key
         if (key == lastEmitKey) return
-        if (!stable && now - lastEmitAt < 2500) return
+        if (!stable) return // 同一句連續讀到兩次一樣才顯示，避免抓到變到一半的字幕
         lastEmitKey = key; lastEmitAt = now
         deliver(text)
     }
@@ -221,32 +220,30 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
      * 自動找字幕：字幕的特徵是「一直在換」且「左右置中」；標題、按鈕、留言這些固定的字會被排除。
      * 回傳這一張畫面裡最像字幕的那一群文字行。
      */
-    private fun detect(all: List<com.google.mlkit.vision.text.Text.Line>, w: Int, h: Int, offY: Int):
-        List<com.google.mlkit.vision.text.Text.Line> {
+    private fun detect(all: List<OcrCore.Line>, w: Int, h: Int, offY: Int): List<OcrCore.Line> {
         val keys = all.map { norm(it.text) }.filter { it.length >= 2 }.toSet()
         val seen = history.flatten().toSet()
         history.addLast(keys); while (history.size > 4) history.removeFirst()
         if (history.size < 2) return emptyList() // 先看幾張，才知道哪些字是固定不動的
         val fresh = all.filter { l ->
-            val b = l.boundingBox!!
             val k = norm(l.text)
             k.length >= 2 && k !in seen &&
-                Math.abs(b.centerX() - w / 2f) < w * 0.22f &&      // 置中
-                b.width() > w * 0.06f && b.height() < h * 0.12f
+                Math.abs((l.left + l.right) / 2f - w / 2f) < w * 0.22f &&      // 置中
+                (l.right - l.left) > w * 0.06f && l.height < h * 0.12f
         }
         if (fresh.isEmpty()) return emptyList()
         // 上下相鄰的行算同一組（兩行字幕）
-        val groups = mutableListOf<MutableList<com.google.mlkit.vision.text.Text.Line>>()
+        val groups = mutableListOf<MutableList<OcrCore.Line>>()
         for (l in fresh) {
             val g = groups.lastOrNull()
-            val last = g?.last()?.boundingBox
-            if (g != null && last != null && l.boundingBox!!.top - last.bottom < last.height() * 1.5f) g += l else groups += mutableListOf(l)
+            val last = g?.last()
+            if (g != null && last != null && l.top - last.bottom < last.height * 1.5f) g += l else groups += mutableListOf(l)
         }
         val c = cand
         return groups.maxByOrNull { g ->
             var score = g.sumOf { it.text.length }.toFloat()
             if (c != null) {
-                val cy = (g.first().boundingBox!!.top + offY).toFloat() / capH
+                val cy = (g.first().top + offY).toFloat() / capH
                 if (Math.abs(cy - c.centerY()) < 0.1f) score *= 3 // 偏好上次找到的位置
             }
             score
