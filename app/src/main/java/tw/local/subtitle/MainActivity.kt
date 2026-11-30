@@ -144,12 +144,20 @@ class MainActivity : Activity() {
 
         card {
             title("① 開始")
-            if (CaptionService.running) {
-                txt("● 字幕執行中（${Prefs.langLabel()} → 繁中）", 14f, ok)
-                btn("停止字幕", true) { CaptionService.stop(this@MainActivity); App.ui(400) { render() } }
-            } else {
-                btn("開始上字幕", true) { startActivity(Intent(this@MainActivity, StartActivity::class.java)) }
+            when {
+                CaptionService.running -> {
+                    txt("● 字幕執行中（${Prefs.langLabel()} → 繁中）", 14f, ok)
+                    if (CaptionService.keep()) btn("暫停字幕", true) { CaptionService.pause(this@MainActivity); App.ui(400) { render() } }
+                    btn("完全停止", !CaptionService.keep()) { CaptionService.stop(this@MainActivity); App.ui(400) { render() } }
+                }
+                CaptionService.alive -> {
+                    txt("● 字幕暫停中（授權保留，繼續不用再確認）", 14f, accent)
+                    btn("繼續字幕", true) { CaptionService.resume(this@MainActivity); App.ui(400) { render() } }
+                    btn("完全停止") { CaptionService.stop(this@MainActivity); App.ui(400) { render() } }
+                }
+                else -> btn("開始上字幕", true) { startActivity(Intent(this@MainActivity, StartActivity::class.java)) }
             }
+            toggle("關字幕時只暫停（保留授權，再開不用按確認，免 Shizuku）", CaptionService.KEEP, true) { render() }
             toggle("懸浮按鈕「字」：在任何 App 點一下開／關字幕（長按開設定）", BubbleService.KEY, true) { on ->
                 if (on) {
                     if (!Overlay.canDraw(this@MainActivity)) toast("請先到 ② 允許「顯示在其他 App 上層」")
@@ -170,6 +178,10 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 33) status("通知（顯示停止按鈕）", checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
             }
+            status("不受電池最佳化限制（避免背景被殺）", Background.batteryOk(this@MainActivity)) { Background.requestBattery(this@MainActivity) }
+            btn(Background.vendorLabel()) { Background.openVendor(this@MainActivity) }
+            hint(Background.vendorHint())
+            txt("── 選用：Shizuku 加強模式 ──", 13f, tSub)
             txt(Shell.statusText(), 13.5f, if (Shell.ready()) ok else tSub)
             btn(if (Shell.ready()) "Shizuku 一鍵授權（免每次確認視窗）" else "連接 Shizuku（選用加強模式）") {
                 if (!Shell.running()) { toast("請先開啟 Shizuku App 並啟動服務"); return@btn }
@@ -178,7 +190,7 @@ class MainActivity : Activity() {
                     App.bg { val r = ShizukuBoost.grantAll(); App.ui { toast(r); render() } }
                 }
             }
-            hint("不用 Shizuku 也能用：每次開始時系統會問「要開始錄製或投放嗎？」，選「整個螢幕」→ 開始即可（只拿聲音，不錄畫面）。\n有 Shizuku 的話一鍵授權後，之後開字幕就不再跳確認視窗，也會自動加入電池白名單避免被殺。")
+            hint("不用 Shizuku 也能完整使用：第一次開字幕時選「整個螢幕 → 開始」（只拿聲音，不錄畫面），之後點「字」只是暫停／繼續，不會再跳確認；只有「完全停止」或重開機後才需要再確認一次。\n有 Shizuku 的話連第一次的確認都省掉。")
         }
 
         card {

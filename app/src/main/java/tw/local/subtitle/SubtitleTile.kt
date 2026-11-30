@@ -18,7 +18,7 @@ class SubtitleTile : TileService() {
     }
 
     override fun onClick() {
-        if (CaptionService.running) { CaptionService.stop(this); App.ui(500) { update() }; return }
+        if (CaptionService.running || CaptionService.alive) { CaptionService.toggle(this); App.ui(500) { update() }; return }
         val i = Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE))

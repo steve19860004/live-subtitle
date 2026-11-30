@@ -23,9 +23,31 @@ import android.content.ComponentName
 /** 前景服務：擷取「其他 App 正在播放的聲音」→ 交給字幕引擎 → 懸浮字幕 */
 class CaptionService : Service() {
     companion object {
+        /** 字幕正在顯示 */
         @Volatile var running = false
             private set
+        /** 已取得擷取授權（含暫停中）：繼續時不用再按確認 */
+        @Volatile var alive = false
+            private set
         const val ACTION_STOP = "stop"
+        const val ACTION_PAUSE = "pause"
+        const val ACTION_RESUME = "resume"
+        const val KEEP = "keep_projection"
+
+        fun keep() = Prefs.bool(KEEP, true)
+        private fun send(ctx: Context, a: String) = ctx.startService(Intent(ctx, CaptionService::class.java).setAction(a))
+        fun pause(ctx: Context) = send(ctx, ACTION_PAUSE)
+        fun resume(ctx: Context) = send(ctx, ACTION_RESUME)
+
+        /** 懸浮按鈕／圖塊共用：開 ↔ 關 */
+        fun toggle(ctx: Context) {
+            when {
+                running && keep() -> pause(ctx)
+                running -> stop(ctx)
+                alive -> resume(ctx)
+                else -> ctx.startActivity(Intent(ctx, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
 
         fun start(ctx: Context, code: Int, data: Intent) {
             val i = Intent(ctx, CaptionService::class.java).putExtra("code", code).putExtra("data", data)
@@ -40,11 +62,16 @@ class CaptionService : Service() {
     private var record: AudioRecord? = null
     private var engine: Engine? = null
     @Volatile private var loop = false
+    @Volatile private var paused = false
 
     override fun onBind(i: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { shutdown(); return START_NOT_STICKY }
+        when (intent?.action) {
+            ACTION_STOP -> { shutdown(); return START_NOT_STICKY }
+            ACTION_PAUSE -> { if (alive) setPaused(true); return START_NOT_STICKY }
+            ACTION_RESUME -> { if (alive) setPaused(false) else stopSelf(); return START_NOT_STICKY }
+        }
         // 加上「麥克風」類型：背景時語音服務才拿得到錄音權限（否則會回「缺少權限」）
         val withMic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         runCatching { startForeground(1, notif(), withMic) }
@@ -63,8 +90,9 @@ class CaptionService : Service() {
             }, App.main)
             projection = mp
             runCatching { old?.stop() }
+            paused = false
             startCapture(mp)
-            running = true
+            running = true; alive = true
             refreshTile()
         } catch (e: Throwable) {
             Overlay.show(this); Overlay.notice("啟動失敗：${e.message}")
@@ -105,7 +133,7 @@ class CaptionService : Service() {
                 for (k in 0 until n) if (b[k].toInt() != 0) { allZero = false; break }
                 zeroMs = if (allZero) zeroMs + 100 else 0
                 if (zeroMs == 15_000) Overlay.notice("沒收到聲音：影片暫停中，或此 App 禁止擷取聲音")
-                engine?.feed(b, n)
+                if (!paused) engine?.feed(b, n)
             }
         }.apply { isDaemon = true; name = "capture"; start() }
     }
@@ -121,6 +149,15 @@ class CaptionService : Service() {
         Overlay.notice(msg)
     }
 
+    /** 暫停：保留擷取授權與已載入的辨識模型，只停止餵聲音、收起字幕；繼續時瞬間恢復 */
+    private fun setPaused(p: Boolean) {
+        paused = p
+        running = !p
+        if (p) Overlay.hide() else { Overlay.show(this); Overlay.notice("字幕繼續") }
+        runCatching { getSystemService(android.app.NotificationManager::class.java).notify(1, notif()) }
+        refreshTile()
+    }
+
     private fun stopCapture() {
         loop = false
         runCatching { record?.stop() }; runCatching { record?.release() }; record = null
@@ -131,7 +168,7 @@ class CaptionService : Service() {
         stopCapture()
         runCatching { projection?.stop() }; projection = null
         Overlay.hide()
-        running = false
+        running = false; alive = false; paused = false
         refreshTile()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -150,10 +187,10 @@ class CaptionService : Service() {
         val mode = if (Prefs.engine == "gemini") "Gemini" else "免費離線"
         return Notification.Builder(this, App.CH)
             .setSmallIcon(R.drawable.ic_tile)
-            .setContentTitle("繁中字幕執行中")
+            .setContentTitle(if (paused) "繁中字幕已暫停（點懸浮按鈕「字」繼續）" else "繁中字幕執行中")
             .setContentText("${Prefs.langLabel()} → 繁體中文｜$mode 模式")
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(null, "停止字幕", stop).build())
+            .addAction(Notification.Action.Builder(null, "完全停止", stop).build())
             .setOngoing(true)
             .build()
     }

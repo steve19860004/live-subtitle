@@ -116,12 +116,9 @@ class BubbleService : Service() {
     }
 
     private fun toggle() {
-        if (CaptionService.running) {
-            CaptionService.stop(this)
-            Toast.makeText(this, "字幕已關閉", Toast.LENGTH_SHORT).show()
-        } else {
-            startActivity(Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
+        val wasOn = CaptionService.running
+        CaptionService.toggle(this)
+        if (wasOn) Toast.makeText(this, if (CaptionService.keep()) "字幕已暫停（再點一下繼續）" else "字幕已關閉", Toast.LENGTH_SHORT).show()
         App.ui(600) { update() }
     }
 
