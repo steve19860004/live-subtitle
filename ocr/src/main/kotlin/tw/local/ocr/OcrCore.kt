@@ -32,15 +32,20 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
     }
 
     var maxSide = 960
+    /** 除錯用：最後一次的框數與每框原始辨識結果 */
+    var debug = ""
 
     fun run(px: IntArray, w: Int, h: Int, minScore: Float = 0.5f): List<Line> {
         val boxes = detect(px, w, h)
+        val dbg = StringBuilder("boxes=${boxes.size} chars=${chars.size} ")
         val out = ArrayList<Line>()
         for (b in boxes) {
             val (t, s) = recognize(px, w, h, b) ?: continue
+            dbg.append("[${b.joinToString(",")}:'$t' ${"%.2f".format(s)} raw='$lastRaw'] ")
             if (t.isBlank() || s < minScore) continue
             out += Line(t.trim(), s, b[0], b[1], b[2], b[3])
         }
+        debug = dbg.toString()
         // 由上到下、同一行由左到右
         val avgH = out.map { it.height }.average().takeIf { !it.isNaN() } ?: 1.0
         return out.sortedWith(compareBy({ (it.top / (avgH / 2)).toInt() }, { it.left }))
@@ -120,6 +125,7 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
                     if (best != 0 && best != last && best < chars.size) { out += chars[best]; pos += i; ps += bv; pn++ }
                     last = best
                 }
+                lastRaw = out.joinToString("|") + " pos=" + pos.joinToString(",") + " T=$T C=$C"
                 addSpaces(out, pos) to (if (pn > 0) ps / pn else 0f)
             }
         }
@@ -129,6 +135,8 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
      * 模型常把英文單字黏在一起（沒輸出空白）：用字和字在畫面上的間距補回空白。
      * 只用在拉丁、西里爾、韓文這些字和字之間本來就有空白的文字；中文、日文不加。
      */
+    private var lastRaw = ""
+
     private fun addSpaces(out: List<String>, pos: List<Int>): String {
         val text = out.joinToString("")
         if (out.size < 4 || out.contains(" ")) return text

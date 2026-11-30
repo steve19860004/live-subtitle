@@ -68,6 +68,7 @@ class OcrCoreTest {
                 // 韓、俄文用的舊版模型不太輸出空白：只比對字母
                 val a = if (lang in setOf("ko", "ru")) acc(text.replace(" ", ""), got.replace(" ", "")) else acc(text, got)
                 worst = minOf(worst, a)
+                if (lang == "en") println("debug ${ocr.debug}")
                 println("ocr $lang 正確率 ${(a * 100).toInt()}%（${System.currentTimeMillis() - t0}ms）：$got")
             }
         }
