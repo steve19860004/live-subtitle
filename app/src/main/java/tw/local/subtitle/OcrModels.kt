@@ -5,17 +5,17 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** 讀畫面用的文字辨識模型（PP-OCRv5 mobile）：偵測約 5MB＋各文字辨識約 8～16MB，第一次用到才下載 */
+/** 讀畫面用的文字辨識模型（PP-OCRv5 mobile）：中日英與拉丁字母語言約 31MB（PP-OCRv6），韓俄等約 13MB（PP-OCRv5），第一次用到才下載 */
 object OcrModels {
     val dir: File get() = File(App.app.filesDir, "ocr").apply { mkdirs() }
-    val det get() = File(dir, OcrCore.DET)
+    fun det(lang: String) = File(dir, OcrCore.detFile(lang))
     fun rec(lang: String) = File(dir, OcrCore.recFile(lang))
 
-    fun ready(lang: String) = det.length() > 1_000_000 && rec(lang).length() > 1_000_000
+    fun ready(lang: String) = det(lang).length() > 1_000_000 && rec(lang).length() > 1_000_000
 
     /** 同步下載（請在背景執行緒呼叫）；progress 給 0~100 */
     fun download(lang: String, progress: (Int) -> Unit) {
-        for (f in listOf(det, rec(lang))) {
+        for (f in listOf(det(lang), rec(lang))) {
             if (f.length() > 1_000_000) continue
             fetch(OcrCore.url(f.name), f, progress)
         }

@@ -171,17 +171,21 @@ class OcrCore(detPath: String, recPath: String, threads: Int = 4) : AutoCloseabl
     override fun close() { runCatching { det.close() }; runCatching { rec.close() }; runCatching { opts.close() } }
 
     companion object {
-        const val BASE = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx/PP-OCRv5"
-        const val DET = "ch_PP-OCRv5_det_mobile.onnx"
+        private const val BASE = "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx"
 
-        /** 影片語言 → 辨識模型檔名（和電腦版相同的對應） */
-        fun recFile(lang: String): String = when (lang) {
-            "auto", "multi", "ja", "zh", "yue" -> "ch"
-            "en" -> "en"; "ko" -> "korean"
-            "ru", "uk" -> "cyrillic"; "ar" -> "arabic"; "hi" -> "devanagari"; "th" -> "th"
-            else -> "latin"
+        /**
+         * 中、日、英、法德西越印尼等拉丁字母語言：PP-OCRv6 small 多語言模型（較新、會正確輸出單字間的空白）。
+         * 韓、俄、阿拉伯、印地、泰文：PP-OCRv5 mobile 各語言模型。
+         */
+        private fun v6(lang: String) = lang !in setOf("ko", "ru", "uk", "ar", "hi", "th")
+
+        fun detFile(lang: String) = if (v6(lang)) "PP-OCRv6_det_small.onnx" else "ch_PP-OCRv5_det_mobile.onnx"
+
+        fun recFile(lang: String): String = if (v6(lang)) "PP-OCRv6_rec_small.onnx" else when (lang) {
+            "ko" -> "korean"; "ru", "uk" -> "cyrillic"; "ar" -> "arabic"; "hi" -> "devanagari"; else -> "th"
         } + "_PP-OCRv5_rec_mobile.onnx"
 
-        fun url(file: String) = "$BASE/" + (if (file.contains("_det_")) "det/" else "rec/") + file
+        fun url(file: String) = "$BASE/" + (if (file.startsWith("PP-OCRv6")) "PP-OCRv6/" else "PP-OCRv5/") +
+            (if (file.contains("_det_")) "det/" else "rec/") + file
     }
 }
