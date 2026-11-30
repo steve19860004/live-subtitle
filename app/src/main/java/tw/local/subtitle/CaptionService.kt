@@ -32,6 +32,7 @@ class CaptionService : Service() {
         const val ACTION_STOP = "stop"
         const val ACTION_PAUSE = "pause"
         const val ACTION_RESUME = "resume"
+        const val ACTION_PICK = "pick_region"
         const val KEEP = "keep_projection"
 
         fun keep() = Prefs.bool(KEEP, true)
@@ -71,6 +72,7 @@ class CaptionService : Service() {
             ACTION_STOP -> { shutdown(); return START_NOT_STICKY }
             ACTION_PAUSE -> { if (alive) setPaused(true); return START_NOT_STICKY }
             ACTION_RESUME -> { if (alive) setPaused(false) else stopSelf(); return START_NOT_STICKY }
+            ACTION_PICK -> { RegionPicker.show(this); return START_NOT_STICKY }
         }
         // 加上「麥克風」類型：背景時語音服務才拿得到錄音權限（否則會回「缺少權限」）
         val withMic = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
@@ -92,7 +94,7 @@ class CaptionService : Service() {
             runCatching { old?.stop() }
             paused = false
             Transcript.begin()
-            startCapture(mp)
+            if (Prefs.source == "screen") startScreen(mp) else startCapture(mp)
             running = true; alive = true
             refreshTile()
         } catch (e: Throwable) {
@@ -100,6 +102,15 @@ class CaptionService : Service() {
             App.ui(4000) { shutdown() }
         }
         return START_NOT_STICKY
+    }
+
+    private var screen: ScreenReader? = null
+
+    /** 讀畫面字幕模式：不擷取聲音，改讀畫面上的原字幕 */
+    private fun startScreen(mp: MediaProjection) {
+        Overlay.show(this)
+        screen = ScreenReader(this, mp).also { it.start() }
+        App.ui(600) { Overlay.notice("讀畫面字幕中：請把這行字幕拖到不會蓋住原字幕的地方") }
     }
 
     private fun startCapture(mp: MediaProjection) {
@@ -118,7 +129,11 @@ class CaptionService : Service() {
         if (r.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("音訊擷取初始化失敗")
         record = r
         Overlay.show(this)
-        val e: Engine = if (Prefs.engine == "gemini") GeminiEngine() else SenseVoiceEngine()
+        val e: Engine = when {
+            Prefs.engine == "gemini" -> GeminiEngine()
+            Prefs.needWhisper -> WhisperEngine()
+            else -> SenseVoiceEngine()
+        }
         engine = e
         e.start()
         r.startRecording()
@@ -153,6 +168,7 @@ class CaptionService : Service() {
     /** 暫停：保留擷取授權與已載入的辨識模型，只停止餵聲音、收起字幕；繼續時瞬間恢復 */
     private fun setPaused(p: Boolean) {
         paused = p
+        screen?.paused = p
         running = !p
         if (p) Overlay.hide() else { Overlay.show(this); Overlay.notice("字幕繼續") }
         runCatching { getSystemService(android.app.NotificationManager::class.java).notify(1, notif()) }
@@ -163,6 +179,7 @@ class CaptionService : Service() {
         loop = false
         runCatching { record?.stop() }; runCatching { record?.release() }; record = null
         runCatching { engine?.stop() }; engine = null
+        runCatching { screen?.stop() }; screen = null
     }
 
     private fun shutdown() {
@@ -186,14 +203,23 @@ class CaptionService : Service() {
     private fun notif(): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, CaptionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val mode = if (Prefs.engine == "gemini") "Gemini" else "免費離線"
-        return Notification.Builder(this, App.CH)
+        val mode = when {
+            Prefs.source == "screen" -> "讀畫面字幕"
+            Prefs.engine == "gemini" -> "Gemini"
+            Prefs.needWhisper -> "免費離線（多語言）"
+            else -> "免費離線"
+        }
+        val b = Notification.Builder(this, App.CH)
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle(if (paused) "繁中字幕已暫停（點懸浮按鈕「字」繼續）" else "繁中字幕執行中")
             .setContentText("${Prefs.langLabel()} → 繁體中文｜$mode 模式")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "完全停止", stop).build())
             .setOngoing(true)
-            .build()
+        if (Prefs.source == "screen") {
+            val pick = PendingIntent.getService(this, 3, Intent(this, CaptionService::class.java).setAction(ACTION_PICK), PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(Notification.Action.Builder(null, "框選字幕範圍", pick).build())
+        }
+        return b.build()
     }
 }

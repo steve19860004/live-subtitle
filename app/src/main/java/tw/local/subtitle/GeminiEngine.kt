@@ -80,7 +80,7 @@ class GeminiEngine : Engine {
         val model = Prefs.str(Prefs.MODEL, Prefs.DEFAULT_MODEL).trim().ifEmpty { Prefs.DEFAULT_MODEL }
         val lang = Prefs.lang
         val langLine = when (lang) {
-            "auto" -> "語言請你自行判斷（可能是英文、日文、韓文、中文或其他語言）。"
+            "auto", "multi" -> "語言請你自行判斷（可能是英文、日文、韓文、中文或其他語言）。"
             else -> "主要語言應是${Prefs.langLabel(lang)}。"
         }
         val task = if (lang == "zh")

@@ -14,7 +14,7 @@ object Prefs {
 
     // 設定鍵
     const val ENGINE = "engine"          // offline / gemini
-    const val LANG = "lang"              // en / ja / ko / zh / auto
+    const val LANG = "lang"              // 見 langs
     const val BILINGUAL = "bilingual"    // 中＋原文
     const val FONT = "font"              // 0 黑體 1 明體 2 粗黑
     const val SIZE = "size"              // sp
@@ -34,7 +34,28 @@ object Prefs {
     val engine get() = str(ENGINE, "offline")
     val lang get() = str(LANG, "en")
 
-    fun langLabel(l: String = lang) = when (l) { "ja" -> "日文"; "ko" -> "韓文"; "zh" -> "中文"; "auto" -> "自動偵測"; else -> "英文" }
+    /** 影片原文選項（代碼 → 名稱） */
+    val langs = linkedMapOf(
+        "auto" to "自動偵測（中英日韓粵，最快）",
+        "multi" to "自動偵測（全部語言）",
+        "en" to "英文", "ja" to "日文", "ko" to "韓文",
+        "zh" to "中文（簡體、大陸片轉繁體）", "yue" to "粵語",
+        "fr" to "法文", "de" to "德文", "es" to "西班牙文", "pt" to "葡萄牙文", "it" to "義大利文",
+        "ru" to "俄文", "uk" to "烏克蘭文", "pl" to "波蘭文", "nl" to "荷蘭文", "sv" to "瑞典文",
+        "tr" to "土耳其文", "ar" to "阿拉伯文", "hi" to "印地文",
+        "vi" to "越南文", "th" to "泰文", "id" to "印尼文", "ms" to "馬來文", "tl" to "菲律賓文",
+    )
+    /** 免費模式用 SenseVoice 的語言（其餘用 Whisper 多語言模型） */
+    val senseLangs = setOf("auto", "en", "ja", "ko", "zh", "yue")
+    val needWhisper get() = engine == "offline" && source == "audio" && lang !in senseLangs
+
+    const val SOURCE = "source"          // audio 聽聲音 / screen 讀畫面字幕
+    val source get() = str(SOURCE, "audio")
+
+    fun langLabel(l: String = lang) = when (l) {
+        "auto" -> "自動偵測"; "multi" -> "自動偵測（全語言）"; "zh" -> "中文"
+        else -> langs[l] ?: l
+    }
     fun langTag(l: String = lang) = when (l) { "ja" -> "ja-JP"; "ko" -> "ko-KR"; "zh" -> "zh-TW"; else -> "en-US" }
     /** 自動偵測時輪流嘗試的語言 */
     val autoLangs = listOf("en", "ja", "ko", "zh")

@@ -34,6 +34,10 @@ object Overlay {
 
     fun canDraw(ctx: Context) = Settings.canDrawOverlays(ctx)
 
+    /** 懸浮字幕目前在螢幕上的位置（讀畫面模式用來排除自己的字） */
+    @Volatile var bounds: android.graphics.Rect? = null
+        private set
+
     // ---------- 字型與樣式 ----------
     fun typeface(i: Int = Prefs.int(Prefs.FONT, 0)): Typeface = when (i) {
         1 -> Typeface.create("serif", Typeface.BOLD)
@@ -72,6 +76,10 @@ object Overlay {
                 }
                 true
             }
+            r.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                val loc = IntArray(2); v.getLocationOnScreen(loc)
+                bounds = if (v.width > 2 && v.height > 2) android.graphics.Rect(loc[0], loc[1], loc[0] + v.width, loc[1] + v.height) else null
+            }
             runCatching { w.addView(r, p) }.onSuccess {
                 wm = w; root = r; zhLine = z; origLine = o; lp = p
                 applyStyle()
@@ -84,7 +92,7 @@ object Overlay {
             App.main.removeCallbacks(hideTask); App.main.removeCallbacks(nextTask)
             queue.clear(); showing = false
             root?.let { r -> runCatching { wm?.removeView(r) } }
-            root = null; zhLine = null; origLine = null; wm = null; lp = null
+            root = null; zhLine = null; origLine = null; wm = null; lp = null; bounds = null
         }
     }
 

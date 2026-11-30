@@ -194,41 +194,69 @@ class MainActivity : Activity() {
         }
 
         card {
-            title("③ 影片語言與辨識引擎")
-            txt("影片原文", 13.5f, tSub)
+            title("③ 字幕來源、語言與引擎")
+            txt("字幕來源", 13.5f, tSub)
             radios(listOf(
-                "auto" to "自動偵測（英／日／韓／中，自動判斷）",
-                "en" to "英文", "ja" to "日文", "ko" to "韓文",
-                "zh" to "中文（簡體、大陸片直接轉成繁體字幕）"
-            ), Prefs.LANG, "en") { restartHint() }
-            hint("自動偵測會自己判斷每一句是哪種語言；確定語言時直接選它會更準一點。")
-            txt("引擎", 13.5f, tSub)
-            radios(listOf(
-                "offline" to "免費離線（SenseVoice 手機上辨識＋翻譯，不限次數）",
-                "gemini" to "Gemini 高品質（翻譯較自然，耗 API 額度）"
-            ), Prefs.ENGINE, "offline") { restartHint(); render() }
-            if (Prefs.engine == "offline") {
-                val pt = txt(ModelManager.progressText(), 13.5f, if (ModelManager.ready()) ok else tMain)
-                fun tick() {
-                    pt.text = ModelManager.progressText()
-                    if (ModelManager.downloading) App.ui(500) { if (pt.isAttachedToWindow) tick() }
+                "audio" to "聽聲音（影片沒有字幕時用）",
+                "screen" to "讀畫面字幕（影片本身有字幕時用，最準）"
+            ), Prefs.SOURCE, "audio") { restartHint(); render() }
+            if (Prefs.source == "screen") {
+                hint("讀取影片上原本的字幕（例如 YouTube 的 CC 字幕、遊戲對話字幕），在手機上辨識文字後翻成繁中。講話很快、聽聲音辨識不準時特別好用。\n不需要 Shizuku、不需要無障礙，也不用下載 240MB 辨識模型。")
+                btn("框選字幕範圍（按下後 5 秒內切到影片畫面）") {
+                    if (!Overlay.canDraw(this@MainActivity)) { toast("請先到 ② 允許「顯示在其他 App 上層」"); return@btn }
+                    toast("5 秒後會出現框選畫面，請先切到影片並開好字幕")
+                    App.ui(5000) { RegionPicker.show(applicationContext) }
                 }
-                if (!ModelManager.ready()) {
-                    btn(if (ModelManager.downloading) "下載中…" else "下載辨識模型（約 240MB）") {
-                        ModelManager.start { okk -> toast(if (okk) "辨識模型下載完成，可以開始上字幕了" else "下載失敗，請檢查網路後再按一次（會接續下載）"); render() }
-                        tick()
+                hint("預設範圍：直向是畫面上方影片區的下半部，橫向是畫面下方。字幕執行中也可以從通知按「框選字幕範圍」。\n記得把本 App 的字幕拖到不會蓋住原字幕的地方。")
+            }
+
+            txt("影片原文：${Prefs.langLabel()}", 13.5f, tSub)
+            btn("選擇影片語言（${Prefs.langs.size - 2} 種語言＋自動偵測）") {
+                val keys = Prefs.langs.keys.toList()
+                AlertDialog.Builder(this@MainActivity).setTitle("影片原文")
+                    .setSingleChoiceItems(Prefs.langs.values.toTypedArray(), keys.indexOf(Prefs.lang)) { d, i ->
+                        Prefs.put(Prefs.LANG, keys[i]); d.dismiss(); restartHint(); render()
+                    }.show()
+            }
+            hint(when {
+                Prefs.source == "screen" -> "讀畫面支援：中、英、日、韓、印地文，以及法、德、西、越、印尼等拉丁字母語言。俄文、阿拉伯文、泰文的文字暫時讀不到，請改用「聽聲音」。"
+                Prefs.engine == "gemini" -> "Gemini 可辨識幾乎所有語言。"
+                Prefs.lang in Prefs.senseLangs -> "中英日韓粵用 SenseVoice（快、可邊講邊出字）；其他語言會自動改用多語言模型。"
+                else -> "這個語言會用 Whisper 多語言模型（約 99 種語言），比較慢，講完一句才出字。"
+            })
+
+            if (Prefs.source == "audio") {
+                txt("引擎", 13.5f, tSub)
+                radios(listOf(
+                    "offline" to "免費離線（手機上辨識＋翻譯，不限次數）",
+                    "gemini" to "Gemini 高品質（翻譯較自然，耗 API 額度）"
+                ), Prefs.ENGINE, "offline") { restartHint(); render() }
+                if (Prefs.engine == "offline") {
+                    val pack: ModelPack = if (Prefs.needWhisper) WhisperModel else ModelManager
+                    val label = if (Prefs.needWhisper) "多語言模型（約 375MB）" else "辨識模型（約 240MB）"
+                    val pt = txt(pack.progressText(), 13.5f, if (pack.ready()) ok else tMain)
+                    fun tick() {
+                        pt.text = pack.progressText()
+                        if (pack.downloading) App.ui(500) { if (pt.isAttachedToWindow) tick() }
                     }
-                    if (ModelManager.downloading) tick()
-                } else btn("刪除辨識模型（釋放空間）") {
-                    AlertDialog.Builder(this@MainActivity).setMessage("刪除後要用免費模式需重新下載約 240MB，確定？")
-                        .setPositiveButton("刪除") { _, _ -> ModelManager.delete(); render() }.setNegativeButton("取消", null).show()
+                    if (!pack.ready()) {
+                        btn(if (pack.downloading) "下載中…" else "下載$label") {
+                            pack.start { okk -> toast(if (okk) "模型下載完成，可以開始上字幕了" else "下載失敗，請檢查網路後再按一次（會接續下載）"); render() }
+                            tick()
+                        }
+                        if (pack.downloading) tick()
+                    } else btn("刪除這個模型（釋放空間）") {
+                        AlertDialog.Builder(this@MainActivity).setMessage("刪除後要用需重新下載$label，確定？")
+                            .setPositiveButton("刪除") { _, _ -> pack.delete(); render() }.setNegativeButton("取消", null).show()
+                    }
+                    hint(if (Prefs.needWhisper) "Whisper 開源多語言模型，在手機上辨識、不限次數。翻譯用手機上的翻譯，各語言第一次會自動下載約 30MB。"
+                         else "用 SenseVoice 開源模型在手機上辨識（中／英／日／韓／粵，會自動判斷語言），不需 Google 語音服務、不限次數。翻譯用手機上的翻譯，各語言第一次會自動下載約 30MB。")
+                } else {
+                    input("Gemini API Key（到 aistudio.google.com 免費申請）", Prefs.KEY, "", true)
+                    input("模型名稱", Prefs.MODEL, Prefs.DEFAULT_MODEL)
+                    toggle("省額度模式（每段較長、請求次數減半）", Prefs.SAVER, false)
+                    hint("免費額度每天有上限，連續看長片很容易用完（會顯示 429）。用完時字幕會提示，可切回免費離線模式。")
                 }
-                hint("用 SenseVoice 開源模型在手機上辨識（中／英／日／韓／粵，會自動判斷語言），不需 Google 語音服務、不限次數。翻譯用手機上的翻譯，各語言第一次會自動下載約 30MB。")
-            } else {
-                input("Gemini API Key（到 aistudio.google.com 免費申請）", Prefs.KEY, "", true)
-                input("模型名稱", Prefs.MODEL, Prefs.DEFAULT_MODEL)
-                toggle("省額度模式（每段較長、請求次數減半）", Prefs.SAVER, false)
-                hint("免費額度每天有上限，連續看長片很容易用完（會顯示 429）。用完時字幕會提示，可切回免費離線模式。")
             }
         }
 
@@ -267,6 +295,7 @@ class MainActivity : Activity() {
         card {
             title("說明")
             hint("• 原理：用 Android 的「播放聲音擷取」拿到影片聲音 → 辨識 → 翻成台灣繁中 → 懸浮字幕。全程免 Root。\n" +
+                "• 讀畫面字幕：讀影片上原本的字幕文字再翻譯，適合 YouTube CC 字幕、遊戲字幕。\n" +
                 "• Netflix、Disney+ 等有版權保護的 App 會禁止擷取聲音，這些 App 無法上字幕。YouTube、瀏覽器、FB、IG 等一般都可以。\n" +
                 "• 執行中狀態列會出現投放／錄製圖示，這是系統規定，屬正常現象。\n" +
                 "• vivo／iQOO：到「設定 → 電池 → 後台耗電管理」把本 App 設為允許；小米：設定 → 應用設定 → 本 App → 省電策略 → 無限制。")

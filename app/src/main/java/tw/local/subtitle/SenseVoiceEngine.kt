@@ -34,7 +34,7 @@ class SenseVoiceEngine : Engine {
         Overlay.notice("載入辨識模型中…")
         worker = Thread { runCatching { loop() }.onFailure { Overlay.notice("辨識引擎錯誤：${it.message}") } }
             .apply { isDaemon = true; name = "sensevoice"; priority = Thread.MAX_PRIORITY - 1; start() }
-        if (Prefs.lang !in listOf("auto", "zh")) prepareTranslator(Prefs.lang)
+        if (Prefs.lang !in listOf("auto", "zh", "yue")) prepareTranslator(Prefs.lang)
     }
 
     override fun feed(pcm: ByteArray, len: Int) {
