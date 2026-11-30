@@ -27,18 +27,24 @@ object Region {
         RectF(v[0], v[1], v[2], v[3]).takeIf { it.width() > 0.02f && it.height() > 0.02f }
     }.getOrNull() ?: def(land)
 
-    fun set(land: Boolean, r: RectF) = Prefs.put(key(land), "${r.left},${r.top},${r.right},${r.bottom}")
-    fun reset() { Prefs.put("rgn_l", ""); Prefs.put("rgn_p", "") }
-
-    /** 實際螢幕大小（含狀態列／導覽列） */
-    fun screen(ctx: Context): android.graphics.Point {
-        val wm = ctx.getSystemService(WindowManager::class.java)
-        return if (android.os.Build.VERSION.SDK_INT >= 30) {
-            val b = wm.currentWindowMetrics.bounds; android.graphics.Point(b.width(), b.height())
-        } else {
-            val pt = android.graphics.Point(); @Suppress("DEPRECATION") wm.defaultDisplay.getRealSize(pt); pt
-        }
+    fun set(land: Boolean, r: RectF) {
+        Prefs.put(key(land), "${r.left},${r.top},${r.right},${r.bottom}")
+        Prefs.put(if (land) "rgn_l_m" else "rgn_p_m", true)
     }
+    /** 回到自動找字幕（清掉手動範圍） */
+    fun reset() { for (k in listOf("rgn_l", "rgn_p")) Prefs.put(k, ""); for (k in listOf("rgn_l_m", "rgn_p_m")) Prefs.put(k, false) }
+
+    /** 實際螢幕大小（含狀態列／導覽列，會跟著轉向）。用 DisplayManager，服務裡也拿得到正確方向 */
+    fun screen(ctx: Context): android.graphics.Point {
+        val d = ctx.getSystemService(android.hardware.display.DisplayManager::class.java)
+            .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val pt = android.graphics.Point(); @Suppress("DEPRECATION") d.getRealSize(pt); return pt
+    }
+
+    /** 使用者手動框過的方向就用手動範圍，否則自動找字幕 */
+    fun manual(land: Boolean) = Prefs.bool(if (land) "rgn_l_m" else "rgn_p_m")
+    const val AUTO = "rgn_auto"
+    fun auto(land: Boolean) = Prefs.bool(AUTO, true) && !manual(land)
 }
 
 /** 全螢幕框選視窗：在影片畫面上用手指拉出原字幕所在的範圍 */
@@ -100,12 +106,12 @@ object RegionPicker {
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
         bar.addView(TextView(c).apply {
-            text = "用手指拉出「原本字幕」出現的範圍\n（直向、橫向各記一組）"; setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
+            text = "用手指拉出「原本字幕」出現的範圍\n（直向、橫向各記一組；框過就不再自動找）"; setTextColor(Color.WHITE); textSize = 14f; gravity = Gravity.CENTER
         })
         val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         fun b(t: String, f: () -> Unit) = row.addView(Button(c).apply { text = t; isAllCaps = false; setOnClickListener { f() } })
         b("確定") { pick.save(); hide(); Overlay.notice("字幕範圍已儲存") }
-        b("預設") { Region.reset(); pick.reload() }
+        b("改回自動") { Region.reset(); hide(); Overlay.notice("已改回自動找字幕位置") }
         b("取消") { hide() }
         bar.addView(row)
         frame.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(48) })

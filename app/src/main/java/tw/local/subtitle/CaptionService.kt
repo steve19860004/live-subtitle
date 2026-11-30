@@ -40,8 +40,19 @@ class CaptionService : Service() {
         fun pause(ctx: Context) = send(ctx, ACTION_PAUSE)
         fun resume(ctx: Context) = send(ctx, ACTION_RESUME)
 
+        /** 啟動時的設定（字幕來源／語言／引擎）；設定改了就要整個重開才會套用 */
+        fun sig() = "${Prefs.source}|${Prefs.lang}|${Prefs.engine}"
+        @Volatile var startedSig = ""
+            private set
+
         /** 懸浮按鈕／圖塊共用：開 ↔ 關 */
         fun toggle(ctx: Context) {
+            if (alive && !running && startedSig != sig()) {
+                // 暫停中改了設定：直接用新設定重開（舊的擷取授權不能換模式沿用）
+                stop(ctx)
+                App.ui(700) { ctx.startActivity(Intent(ctx, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                return
+            }
             when {
                 running && keep() -> pause(ctx)
                 running -> stop(ctx)
@@ -94,6 +105,7 @@ class CaptionService : Service() {
             runCatching { old?.stop() }
             paused = false
             Transcript.begin()
+            startedSig = sig()
             if (Prefs.source == "screen") startScreen(mp) else startCapture(mp)
             running = true; alive = true
             refreshTile()
@@ -107,9 +119,18 @@ class CaptionService : Service() {
     private var screen: ScreenReader? = null
 
     /** 讀畫面字幕模式：不擷取聲音，改讀畫面上的原字幕 */
+    private val statusTick = object : Runnable {
+        override fun run() {
+            if (screen == null) return
+            runCatching { getSystemService(android.app.NotificationManager::class.java).notify(1, notif()) }
+            App.main.postDelayed(this, 3000)
+        }
+    }
+
     private fun startScreen(mp: MediaProjection) {
         Overlay.show(this)
         screen = ScreenReader(this, mp).also { it.start() }
+        App.main.removeCallbacks(statusTick); App.main.postDelayed(statusTick, 3000)
         App.ui(600) { Overlay.notice("讀畫面字幕中：請把這行字幕拖到不會蓋住原字幕的地方") }
     }
 
@@ -180,6 +201,7 @@ class CaptionService : Service() {
         runCatching { record?.stop() }; runCatching { record?.release() }; record = null
         runCatching { engine?.stop() }; engine = null
         runCatching { screen?.stop() }; screen = null
+        App.main.removeCallbacks(statusTick)
     }
 
     private fun shutdown() {
@@ -212,7 +234,8 @@ class CaptionService : Service() {
         val b = Notification.Builder(this, App.CH)
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle(if (paused) "繁中字幕已暫停（點懸浮按鈕「字」繼續）" else "繁中字幕執行中")
-            .setContentText("${Prefs.langLabel()} → 繁體中文｜$mode 模式")
+            .setContentText(screen?.status ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式")
+            .setStyle(Notification.BigTextStyle().bigText(screen?.status?.let { "${Prefs.langLabel()} → 繁中｜$mode\n$it" } ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式"))
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "完全停止", stop).build())
             .setOngoing(true)

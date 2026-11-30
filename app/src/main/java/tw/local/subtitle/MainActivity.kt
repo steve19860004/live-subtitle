@@ -136,7 +136,14 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun restartHint() { if (CaptionService.running) toast("設定已存，請按「停止」再「開始」才會套用") }
+    /** 字幕來源／語言／引擎改了：舊的字幕工作不能直接換模式，先完全停止，下次開就是新設定 */
+    private fun restartHint() {
+        if (CaptionService.alive) {
+            CaptionService.stop(this)
+            toast("設定已變更，已停止字幕；再點「字」或「開始上字幕」就會用新設定")
+            App.ui(400) { render() }
+        }
+    }
 
     // ---------- 畫面 ----------
     private fun render() {
@@ -202,12 +209,14 @@ class MainActivity : Activity() {
             ), Prefs.SOURCE, "audio") { restartHint(); render() }
             if (Prefs.source == "screen") {
                 hint("讀取影片上原本的字幕（例如 YouTube 的 CC 字幕、遊戲對話字幕），在手機上辨識文字後翻成繁中。講話很快、聽聲音辨識不準時特別好用。\n不需要 Shizuku、不需要無障礙，也不用下載 240MB 辨識模型。")
-                btn("框選字幕範圍（按下後 5 秒內切到影片畫面）") {
+                toggle("自動找字幕位置（推薦）", Region.AUTO, true) { restartHint() }
+                btn("手動框選字幕範圍（按下後 5 秒內切到影片畫面）") {
                     if (!Overlay.canDraw(this@MainActivity)) { toast("請先到 ② 允許「顯示在其他 App 上層」"); return@btn }
                     toast("5 秒後會出現框選畫面，請先切到影片並開好字幕")
                     App.ui(5000) { RegionPicker.show(applicationContext) }
                 }
-                hint("預設範圍：直向是畫面上方影片區的下半部，橫向是畫面下方。字幕執行中也可以從通知按「框選字幕範圍」。\n記得把本 App 的字幕拖到不會蓋住原字幕的地方。")
+                hint("自動：開始後會找畫面上「一直在換、左右置中」的字當作字幕，找到後只讀那一帶（約 1～3 句後鎖定）。\n自動找不準時再手動框；框過的方向會用手動範圍，框選畫面按「改回自動」可恢復。字幕執行中也可以從通知按「框選字幕範圍」，通知裡也會顯示目前讀到什麼。\n記得把本 App 的字幕拖到不會蓋住原字幕的地方。")
+                if (Region.manual(false) || Region.manual(true)) btn("清除手動範圍，改回自動找") { Region.reset(); toast("已改回自動找字幕位置"); render() }
             }
 
             txt("影片原文：${Prefs.langLabel()}", 13.5f, tSub)
