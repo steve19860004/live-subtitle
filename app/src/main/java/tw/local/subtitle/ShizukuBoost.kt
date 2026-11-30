@@ -22,6 +22,20 @@ object ShizukuBoost {
                else "完成 $ok 項，失敗：${fails.joinToString()}"
     }
 
+    /** 讓某個 App 在背景也能用麥克風（預設只有前景能用） */
+    fun grantMic(pkg: String) {
+        Shell.exec("pm grant $pkg android.permission.RECORD_AUDIO")
+        Shell.exec("appops set $pkg RECORD_AUDIO allow")
+        val me = App.app.packageName
+        Shell.exec("appops set $me RECORD_AUDIO allow")
+    }
+
+    /** 回傳麥克風 appops 狀態文字，例如 allow / foreground / ignore */
+    fun micMode(pkg: String): String =
+        Shell.exec("appops get $pkg RECORD_AUDIO").out.let { o ->
+            when { o.contains("allow") -> "隨時允許"; o.contains("foreground") -> "僅前景"; o.contains("ignore") || o.contains("deny") -> "已拒絕"; else -> o.take(30) }
+        }
+
     fun projectAllowed(): Boolean =
         Shell.ready() && Shell.exec("appops get ${App.app.packageName} PROJECT_MEDIA").out.contains("allow")
 }

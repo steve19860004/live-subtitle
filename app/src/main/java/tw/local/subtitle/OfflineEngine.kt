@@ -25,7 +25,8 @@ import java.util.concurrent.TimeUnit
  *  影片聲音 → 管線 → 系統語音服務（Google 語音服務）辨識 → ML Kit 裝置上翻譯 → 簡轉繁。
  *  需 Android 13 以上（語音辨識才能吃「外部音源」而不是麥克風）。
  */
-class OfflineEngine(private val ctx: Context) : Engine {
+class OfflineEngine(private val ctx: Context, private val giveUp: (String) -> Unit = {}) : Engine {
+    private var permErrors = 0
     private var rec: SpeechRecognizer? = null
     private val translators = HashMap<String, Translator>()
     private val ready = HashSet<String>()
@@ -199,6 +200,33 @@ class OfflineEngine(private val ctx: Context) : Engine {
         setCur(list[(list.indexOf(cur) + 1) % list.size])
     }
 
+    /**
+     * 「缺少權限」：多半是系統只准語音服務在「前景」用麥克風，切到影片 App 後就被擋。
+     * 有 Shizuku → 把語音服務與本 App 的麥克風改成「隨時允許」再重試；
+     * 還是不行 → 有 Gemini Key 就自動改用 Gemini，否則提示。
+     */
+    private fun onPermError() {
+        permErrors++
+        val g = pick(ctx)?.packageName
+        if (permErrors == 1 && Shell.ready() && g != null) {
+            Overlay.notice("正在用 Shizuku 開啟語音服務的背景麥克風…")
+            App.bg {
+                ShizukuBoost.grantMic(g)
+                App.ui(800) { startListening() }
+            }
+            return
+        }
+        if (permErrors >= 2 && Prefs.str(Prefs.KEY).isNotBlank()) {
+            giveUp("免費模式被系統擋麥克風，已自動改用 Gemini 模式")
+            return
+        }
+        Overlay.notice(
+            if (!Shell.ready()) "免費模式需要 Shizuku 讓語音服務在背景聽；請到 App 按 Shizuku 一鍵授權，或改用 Gemini"
+            else "語音服務仍被系統擋麥克風，請改用 Gemini 模式"
+        )
+        restartSoon(15_000)
+    }
+
     private val listener = object : RecognitionListener {
         override fun onReadyForSpeech(p: Bundle?) {}
         override fun onBeginningOfSpeech() {}
@@ -227,10 +255,7 @@ class OfflineEngine(private val ctx: Context) : Engine {
                 SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
                     { if (auto) { noMatch = 3; rotateLang(); restartSoon(); return }
                       Overlay.notice("語音服務不支援${Prefs.langLabel(cur)}，請在 Google 語音服務下載該語言"); restartSoon(8000) }
-                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                    Overlay.notice("Google 語音服務沒有麥克風權限：回 App 按「開啟語音服務的麥克風權限」")
-                    restartSoon(10_000)
-                }
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> onPermError()
                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> restartSoon(1500)
                 else -> onFail("語音辨識錯誤（代碼 $e）")
             }

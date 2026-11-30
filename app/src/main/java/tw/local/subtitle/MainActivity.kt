@@ -206,6 +206,16 @@ class MainActivity : Activity() {
                     }
                 } else {
                     txt("語音服務：${svc.packageName}", 13f, ok)
+                    if (Shell.ready()) {
+                        val tv = txt("背景麥克風（看影片時需要）：檢查中…", 13f, tSub)
+                        App.bg {
+                            val m = ShizukuBoost.micMode(svc.packageName)
+                            App.ui { tv.text = "背景麥克風（看影片時需要）：$m"; tv.setTextColor(if (m == "隨時允許") ok else bad) }
+                        }
+                        btn("用 Shizuku 開啟語音服務背景麥克風") {
+                            App.bg { ShizukuBoost.grantMic(svc.packageName); App.ui { toast("已設定，請重新開啟字幕"); render() } }
+                        }
+                    } else hint("⚠ 陸版手機的語音服務常被限制「只能前景用麥克風」，切到影片 App 後會被擋。需用 Shizuku 開成「隨時允許」，或改用 Gemini 模式。")
                     status("語音服務的麥克風權限", OfflineEngine.micGranted(this@MainActivity, svc.packageName)) {
                         if (Shell.ready()) {
                             App.bg {

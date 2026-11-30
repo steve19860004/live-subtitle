@@ -89,7 +89,7 @@ class CaptionService : Service() {
         if (r.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("音訊擷取初始化失敗")
         record = r
         Overlay.show(this)
-        val e: Engine = if (Prefs.engine == "gemini") GeminiEngine() else OfflineEngine(this)
+        val e: Engine = if (Prefs.engine == "gemini") GeminiEngine() else OfflineEngine(this) { msg -> switchToGemini(msg) }
         engine = e
         e.start()
         r.startRecording()
@@ -105,9 +105,20 @@ class CaptionService : Service() {
                 for (k in 0 until n) if (b[k].toInt() != 0) { allZero = false; break }
                 zeroMs = if (allZero) zeroMs + 100 else 0
                 if (zeroMs == 15_000) Overlay.notice("沒收到聲音：影片暫停中，或此 App 禁止擷取聲音")
-                e.feed(b, n)
+                engine?.feed(b, n)
             }
         }.apply { isDaemon = true; name = "capture"; start() }
+    }
+
+    /** 免費模式不能用時，這次改用 Gemini（不改使用者設定） */
+    private fun switchToGemini(msg: String) = App.ui {
+        if (!loop) return@ui
+        val old = engine
+        val g = GeminiEngine()
+        engine = g
+        runCatching { old?.stop() }
+        g.start()
+        Overlay.notice(msg)
     }
 
     private fun stopCapture() {
