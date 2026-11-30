@@ -236,6 +236,12 @@ class MainActivity : Activity() {
             title("④ 字幕樣式")
             radios(listOf("1" to "中文＋原文雙語同步（原文在上，中文在下）", "0" to "只顯示中文"), "bilingual_s",
                 if (Prefs.bool(Prefs.BILINGUAL, true)) "1" else "0") { Prefs.put(Prefs.BILINGUAL, it == "1"); preview() }
+            txt("字幕更新方式", 13.5f, tSub)
+            radios(listOf(
+                "smooth" to "平穩（推薦）：約 1.5 秒更新一次，字幕框不縮放",
+                "fast" to "最快：每 0.6 秒更新，跳動較多",
+                "stable" to "講完一句才顯示：最不晃眼，但較慢"
+            ), Prefs.LIVE, "smooth")
             txt("字型", 13.5f, tSub)
             radios(Overlay.fontNames.mapIndexed { i, n -> i.toString() to n }, "font_s", Prefs.int(Prefs.FONT, 0).toString()) {
                 Prefs.put(Prefs.FONT, it.toInt()); preview()

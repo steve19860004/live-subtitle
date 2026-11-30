@@ -25,6 +25,10 @@ object Prefs {
     const val MODEL = "gemini_model"
     const val SAVER = "saver"            // 省額度模式
     const val RECOG = "recognizer"       // 指定語音服務 component
+    const val LIVE = "live_mode"         // smooth 平穩（預設）/ fast 最快 / stable 講完才出
+    val liveMode get() = str(LIVE, "smooth")
+    /** 邊講邊出字的更新間隔（毫秒），0 = 不邊講邊出 */
+    val liveIntervalMs get() = when (liveMode) { "fast" -> 600L; "stable" -> 0L; else -> 1500L }
     const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
     val engine get() = str(ENGINE, "offline")

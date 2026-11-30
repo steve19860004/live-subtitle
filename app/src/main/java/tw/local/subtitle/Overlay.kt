@@ -29,7 +29,7 @@ object Overlay {
     private data class Part(val zh: String, val orig: String, val ms: Long)
     private val queue = ArrayDeque<Part>()
     private var showing = false
-    private val hideTask = Runnable { setText("", ""); }
+    private val hideTask = Runnable { zhLine?.unstick(); origLine?.unstick(); setText("", "") }
     private val nextTask = Runnable { showing = false; pump() }
 
     fun canDraw(ctx: Context) = Settings.canDrawOverlays(ctx)
@@ -128,6 +128,8 @@ object Overlay {
         val z = zhLine ?: return@ui; val o = origLine ?: return@ui
         queue.clear(); App.main.removeCallbacks(nextTask); showing = false
         val oo = if (orig.trim() == zh.trim()) "" else orig
+        // 邊講邊出時字幕框只會變寬、不會忽寬忽窄，文字起點固定，眼睛比較舒服
+        z.sticky = true; o.sticky = true
         z.set(z.tail(zh.ifBlank { oo }))
         o.set(if (Prefs.bool(Prefs.BILINGUAL, true) && zh.isNotBlank()) o.tail(oo) else "")
         App.main.removeCallbacks(hideTask); App.main.postDelayed(hideTask, 4000)
@@ -155,6 +157,7 @@ object Overlay {
         if (showing) return
         val p = queue.removeFirstOrNull() ?: return
         showing = true
+        zhLine?.unstick(); origLine?.unstick()
         setText(p.zh, p.orig)
         // 後面還有就縮短顯示時間追上進度
         val ms = if (queue.size >= 2) p.ms * 2 / 3 else p.ms
@@ -205,6 +208,11 @@ object Overlay {
 
         fun set(s: String) { if (s != text) { text = s; requestLayout(); invalidate() } }
 
+        /** 邊講邊出時維持最寬寬度，避免字幕框一直縮放 */
+        var sticky = false
+        private var minW = 0
+        fun unstick() { if (sticky || minW > 0) { sticky = false; minW = 0; requestLayout() } }
+
         /** 太長時只保留尾端（即時原文用） */
         fun tail(s: String): String {
             if (fill.measureText(s) <= maxW) return s
@@ -244,9 +252,10 @@ object Overlay {
         override fun onMeasure(w: Int, h: Int) {
             if (text.isEmpty()) { setMeasuredDimension(1, 1); return }
             val fm = fill.fontMetrics
-            val tw = fill.measureText(text) + padH * 2
+            var tw = (fill.measureText(text) + padH * 2).toInt() + 2
+            if (sticky) { tw = maxOf(tw, minW); minW = tw }
             val th = (fm.descent - fm.ascent) + padV * 2
-            setMeasuredDimension(tw.toInt() + 2, th.toInt() + (if (isOrig) 0 else 2))
+            setMeasuredDimension(tw, th.toInt() + (if (isOrig) 0 else 2))
         }
 
         override fun onDraw(c: Canvas) {

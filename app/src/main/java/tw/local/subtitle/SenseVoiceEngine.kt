@@ -112,13 +112,14 @@ class SenseVoiceEngine : Engine {
                 }
                 if (finished) { live = FloatArray(0); liveShown = false; continue }
 
-                // 還在講 → 每 0.6 秒先辨識目前這段，立刻顯示
+                // 還在講 → 依設定每 0.6／1.5 秒先辨識目前這段，立刻顯示（「講完才出」則不做）
                 if (vad.isSpeechDetected()) {
                     if (live.isEmpty()) live = preRoll
                     live += chunk
                     if (live.size > 16000 * 8) live = live.copyOfRange(live.size - 16000 * 8, live.size)
                     val now = System.currentTimeMillis()
-                    if (live.size >= 8000 && now - lastPartial >= 600 && q.size < 5) {
+                    val iv = Prefs.liveIntervalMs
+                    if (iv > 0 && live.size >= 8000 && now - lastPartial >= iv && q.size < 5) {
                         lastPartial = now
                         val (text, tag) = decode(live)
                         if (text.isNotEmpty() && text.any { it.isLetterOrDigit() }) {
