@@ -1,0 +1,247 @@
+package tw.local.subtitle
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.PixelFormat
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+
+/**
+ * 懸浮字幕：一次只顯示一句、一定一行（太長就切段輪播），可選中文＋原文雙語同步。
+ */
+object Overlay {
+    private var wm: WindowManager? = null
+    private var root: LinearLayout? = null
+    private var zhLine: SubLine? = null
+    private var origLine: SubLine? = null
+    private var lp: WindowManager.LayoutParams? = null
+
+    private data class Part(val zh: String, val orig: String, val ms: Long)
+    private val queue = ArrayDeque<Part>()
+    private var showing = false
+    private val hideTask = Runnable { setText("", ""); }
+    private val nextTask = Runnable { showing = false; pump() }
+
+    fun canDraw(ctx: Context) = Settings.canDrawOverlays(ctx)
+
+    // ---------- 字型與樣式 ----------
+    fun typeface(i: Int = Prefs.int(Prefs.FONT, 0)): Typeface = when (i) {
+        1 -> Typeface.create("serif", Typeface.BOLD)
+        2 -> Typeface.create("sans-serif-black", Typeface.BOLD).let { if (it == Typeface.DEFAULT) Typeface.DEFAULT_BOLD else it }
+        else -> Typeface.create("sans-serif-medium", Typeface.NORMAL)
+    }
+    val fontNames = listOf("黑體（標準清爽）", "明體（電影質感）", "粗黑體（醒目好讀）")
+
+    @SuppressLint("ClickableViewAccessibility")
+    fun show(ctx: Context) {
+        App.ui {
+            if (root != null || !canDraw(ctx)) return@ui
+            val c = ctx.applicationContext
+            val w = c.getSystemService(WindowManager::class.java)
+            val r = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val o = SubLine(c, true); val z = SubLine(c, false)
+            r.addView(o); r.addView(z)
+            val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                (if (Prefs.bool(Prefs.LOCK)) WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else 0)
+            val p = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = Prefs.int(Prefs.POS_Y, (c.resources.displayMetrics.heightPixels * 0.08f).toInt())
+            }
+            // 上下拖曳調整位置
+            var downY = 0f; var startY = 0
+            r.setOnTouchListener { _, e ->
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> { downY = e.rawY; startY = p.y }
+                    MotionEvent.ACTION_MOVE -> { p.y = (startY - (e.rawY - downY)).toInt().coerceAtLeast(0); runCatching { w.updateViewLayout(r, p) } }
+                    MotionEvent.ACTION_UP -> Prefs.put(Prefs.POS_Y, p.y)
+                }
+                true
+            }
+            runCatching { w.addView(r, p) }.onSuccess {
+                wm = w; root = r; zhLine = z; origLine = o; lp = p
+                applyStyle()
+            }
+        }
+    }
+
+    fun hide() {
+        App.ui {
+            App.main.removeCallbacks(hideTask); App.main.removeCallbacks(nextTask)
+            queue.clear(); showing = false
+            root?.let { r -> runCatching { wm?.removeView(r) } }
+            root = null; zhLine = null; origLine = null; wm = null; lp = null
+        }
+    }
+
+    fun applyStyle() {
+        App.ui {
+            zhLine?.restyle(); origLine?.restyle()
+            val r = root ?: return@ui; val p = lp ?: return@ui
+            val lock = Prefs.bool(Prefs.LOCK)
+            p.flags = if (lock) p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                      else p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            runCatching { wm?.updateViewLayout(r, p) }
+        }
+    }
+
+    private fun setText(zh: String, orig: String) {
+        zhLine?.set(zh)
+        origLine?.set(if (Prefs.bool(Prefs.BILINGUAL, true)) orig else "")
+    }
+
+    /** 即時（未完成）原文：只更新原文那一行 */
+    fun partial(orig: String) {
+        App.ui {
+            if (!Prefs.bool(Prefs.BILINGUAL, true) || showing) return@ui
+            val l = origLine ?: return@ui
+            l.set(l.tail(orig))
+            App.main.removeCallbacks(hideTask); App.main.postDelayed(hideTask, 4000)
+        }
+    }
+
+    /** 小提示（錯誤、狀態） */
+    fun notice(msg: String) = App.ui {
+        if (root == null) return@ui
+        queue.clear(); App.main.removeCallbacks(nextTask); showing = false
+        zhLine?.set(zhLine!!.fit(msg)); origLine?.set("")
+        App.main.removeCallbacks(hideTask); App.main.postDelayed(hideTask, 5000)
+    }
+
+    /** 一句完整字幕：切成「一行放得下」的段落依序播放 */
+    fun sentence(orig: String, zh: String) = App.ui {
+        val z = zhLine ?: return@ui; val o = origLine ?: return@ui
+        if (zh.isBlank() && orig.isBlank()) return@ui
+        val zParts = z.split(zh.ifBlank { orig })
+        val oParts = splitProportional(o, orig, zParts.size)
+        if (queue.size > 4) queue.clear() // 落後太多就跳到最新
+        zParts.forEachIndexed { i, s ->
+            val ms = (900 + s.length * 170L).coerceIn(1300, 4500)
+            queue.addLast(Part(s, oParts.getOrElse(i) { "" }, ms))
+        }
+        pump()
+    }
+
+    private fun pump() {
+        if (showing) return
+        val p = queue.removeFirstOrNull() ?: return
+        showing = true
+        setText(p.zh, p.orig)
+        // 後面還有就縮短顯示時間追上進度
+        val ms = if (queue.size >= 2) p.ms * 2 / 3 else p.ms
+        App.main.removeCallbacks(hideTask)
+        App.main.postDelayed(nextTask, ms)
+        App.main.postDelayed(hideTask, ms + 2500)
+    }
+
+    /** 原文依中文段數按字詞比例切，讓中英同步換段 */
+    private fun splitProportional(line: SubLine, orig: String, n: Int): List<String> {
+        if (orig.isBlank()) return emptyList()
+        if (n <= 1) return listOf(line.tail(orig))
+        val spaced = orig.contains(' ')
+        val tokens = if (spaced) orig.split(Regex("\\s+")) else orig.map { it.toString() }
+        val per = Math.ceil(tokens.size / n.toDouble()).toInt().coerceAtLeast(1)
+        return tokens.chunked(per).map { line.tail(it.joinToString(if (spaced) " " else "")) }
+    }
+
+    // ---------- 單行字幕元件：描邊字＋半透明圓角底 ----------
+    class SubLine(ctx: Context, private val isOrig: Boolean) : View(ctx) {
+        private var text = ""
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; color = Color.BLACK }
+        private val bg = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dm = ctx.resources.displayMetrics
+        private fun px(dp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp, dm)
+        private val padH get() = px(14f)
+        private val padV get() = px(if (isOrig) 3f else 5f)
+
+        init { restyle() }
+
+        fun restyle() {
+            val base = Prefs.int(Prefs.SIZE, 20).toFloat()
+            val size = if (isOrig) base * 0.72f else base
+            val tf = if (isOrig) Typeface.create("sans-serif", Typeface.NORMAL) else typeface()
+            for (p in listOf(fill, stroke)) {
+                p.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, dm)
+                p.typeface = tf
+                p.letterSpacing = if (isOrig) 0.01f else 0.06f // 中文略加字距，較易讀
+            }
+            fill.color = if (isOrig) Color.parseColor("#FFE8E8E8") else Color.WHITE
+            stroke.strokeWidth = fill.textSize * 0.11f
+            bg.color = Color.argb((Prefs.int(Prefs.BG, 45) * 2.55f).toInt(), 0, 0, 0)
+            requestLayout(); invalidate()
+        }
+
+        private val maxW get() = dm.widthPixels - px(24f) - padH * 2
+
+        fun set(s: String) { if (s != text) { text = s; requestLayout(); invalidate() } }
+
+        /** 太長時只保留尾端（即時原文用） */
+        fun tail(s: String): String {
+            if (fill.measureText(s) <= maxW) return s
+            var i = 0
+            while (i < s.length && fill.measureText("…" + s.substring(i)) > maxW) i++
+            return "…" + s.substring(i)
+        }
+
+        fun fit(s: String): String {
+            if (fill.measureText(s) <= maxW) return s
+            var e = s.length
+            while (e > 0 && fill.measureText(s.substring(0, e) + "…") > maxW) e--
+            return s.substring(0, e) + "…"
+        }
+
+        /** 把一句切成每段都塞得進一行；優先在標點切 */
+        fun split(s0: String): List<String> {
+            val s = s0.trim().trimEnd('。', '.', '，', ',')
+            if (s.isEmpty()) return emptyList()
+            if (fill.measureText(s) <= maxW) return listOf(s)
+            val out = mutableListOf<String>()
+            var rest = s
+            val marks = "，。！？；：、,!?;: "
+            while (rest.isNotEmpty()) {
+                if (fill.measureText(rest) <= maxW) { out += rest; break }
+                var e = 1
+                while (e < rest.length && fill.measureText(rest.substring(0, e + 1)) <= maxW) e++
+                // 往回找標點，讓斷句自然（不要切得太短）
+                var cut = e
+                for (k in e downTo (e * 0.55).toInt().coerceAtLeast(1)) if (marks.indexOf(rest[k - 1]) >= 0) { cut = k; break }
+                out += rest.substring(0, cut).trim().trimEnd('，', ',', '、')
+                rest = rest.substring(cut).trimStart('，', '。', ',', ' ', '、')
+            }
+            return out.filter { it.isNotBlank() }
+        }
+
+        override fun onMeasure(w: Int, h: Int) {
+            if (text.isEmpty()) { setMeasuredDimension(1, 1); return }
+            val fm = fill.fontMetrics
+            val tw = fill.measureText(text) + padH * 2
+            val th = (fm.descent - fm.ascent) + padV * 2
+            setMeasuredDimension(tw.toInt() + 2, th.toInt() + (if (isOrig) 0 else 2))
+        }
+
+        override fun onDraw(c: Canvas) {
+            if (text.isEmpty()) return
+            val r = RectF(0f, 0f, width.toFloat(), height.toFloat() - (if (isOrig) 0 else 2))
+            if (bg.alpha > 0) c.drawRoundRect(r, px(8f), px(8f), bg)
+            val fm = fill.fontMetrics
+            val y = padV - fm.ascent
+            c.drawText(text, padH, y, stroke)
+            c.drawText(text, padH, y, fill)
+        }
+    }
+}
