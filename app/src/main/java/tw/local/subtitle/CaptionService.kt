@@ -126,6 +126,7 @@ class CaptionService : Service() {
     override fun onDestroy() { if (running) shutdown(); super.onDestroy() }
 
     private fun refreshTile() = runCatching {
+        BubbleService.refresh()
         TileService.requestListeningState(this, ComponentName(this, SubtitleTile::class.java))
     }
 
