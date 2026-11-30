@@ -26,6 +26,19 @@ jobs:
       - name: Accept SDK licenses
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Fetch sherpa-onnx native libs + VAD model
+        env:
+          SHERPA_VER: "2.0.3"
+        run: |
+          set -e
+          mkdir -p /tmp/so app/src/main/jniLibs/arm64-v8a app/src/main/assets
+          curl -fsSL -o /tmp/so/so.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VER}/sherpa-onnx-v${SHERPA_VER}-android.tar.bz2"
+          tar xjf /tmp/so/so.tar.bz2 -C /tmp/so
+          find /tmp/so -path "*arm64-v8a*" -name "*.so" -exec cp {} app/src/main/jniLibs/arm64-v8a/ \;
+          ls -la app/src/main/jniLibs/arm64-v8a
+          test -f app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
+          curl -fsSL -o app/src/main/assets/silero_vad.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+
       - name: Prepare signing key
         env:
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}

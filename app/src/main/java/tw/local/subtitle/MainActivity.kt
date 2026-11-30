@@ -189,54 +189,29 @@ class MainActivity : Activity() {
                 "en" to "英文", "ja" to "日文", "ko" to "韓文",
                 "zh" to "中文（簡體、大陸片直接轉成繁體字幕）"
             ), Prefs.LANG, "en") { restartHint() }
-            hint("確定是哪種語言時直接選它最準；自動偵測在 Gemini 模式最準，免費模式要看手機的 Google 語音服務是否支援自動偵測（Android 14 以上較好）。")
+            hint("自動偵測會自己判斷每一句是哪種語言；確定語言時直接選它會更準一點。")
             txt("引擎", 13.5f, tSub)
             radios(listOf(
-                "offline" to "免費離線（Google 語音服務＋裝置上翻譯，不限次數）",
+                "offline" to "免費離線（SenseVoice 手機上辨識＋翻譯，不限次數）",
                 "gemini" to "Gemini 高品質（翻譯較自然，耗 API 額度）"
             ), Prefs.ENGINE, "offline") { restartHint(); render() }
             if (Prefs.engine == "offline") {
-                if (!OfflineEngine.supported()) txt("⚠ 免費模式需要 Android 13 以上，此手機請改用 Gemini。", 13f, bad)
-                val svc = OfflineEngine.pick(this@MainActivity)
-                if (svc == null) {
-                    txt("⚠ 找不到 Google 語音服務（陸版手機常見）", 13f, bad)
-                    btn("安裝 Speech Services by Google") {
-                        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.tts"))) }
-                            .onFailure { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=com.google.android.tts"))) }
-                    }
-                } else {
-                    txt("語音服務：${svc.packageName}", 13f, ok)
-                    if (Shell.ready()) {
-                        val tv = txt("背景麥克風（看影片時需要）：檢查中…", 13f, tSub)
-                        App.bg {
-                            val m = ShizukuBoost.micMode(svc.packageName)
-                            App.ui { tv.text = "背景麥克風（看影片時需要）：$m"; tv.setTextColor(if (m == "隨時允許") ok else bad) }
-                        }
-                        btn("用 Shizuku 開啟語音服務背景麥克風") {
-                            App.bg { ShizukuBoost.grantMic(svc.packageName); App.ui { toast("已設定，請重新開啟字幕"); render() } }
-                        }
-                    } else hint("⚠ 陸版手機的語音服務常被限制「只能前景用麥克風」，切到影片 App 後會被擋。需用 Shizuku 開成「隨時允許」，或改用 Gemini 模式。")
-                    status("語音服務的麥克風權限", OfflineEngine.micGranted(this@MainActivity, svc.packageName)) {
-                        if (Shell.ready()) {
-                            App.bg {
-                                Shell.exec("pm grant ${svc.packageName} android.permission.RECORD_AUDIO")
-                                Shell.exec("appops set ${svc.packageName} RECORD_AUDIO allow")
-                                App.ui { toast("已用 Shizuku 開啟"); render() }
-                            }
-                        } else {
-                            toast("請在下一頁：權限 → 麥克風 → 允許")
-                            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${svc.packageName}")))
-                        }
-                    }
+                val pt = txt(ModelManager.progressText(), 13.5f, if (ModelManager.ready()) ok else tMain)
+                fun tick() {
+                    pt.text = ModelManager.progressText()
+                    if (ModelManager.downloading) App.ui(500) { if (pt.isAttachedToWindow) tick() }
                 }
-                val all = OfflineEngine.services(this@MainActivity)
-                if (all.size > 1) btn("切換語音服務") {
-                    val names = all.map { it.packageName }.toTypedArray()
-                    AlertDialog.Builder(this@MainActivity).setTitle("選擇語音服務").setItems(names) { _, i ->
-                        Prefs.put(Prefs.RECOG, all[i].flattenToString()); render()
-                    }.show()
+                if (!ModelManager.ready()) {
+                    btn(if (ModelManager.downloading) "下載中…" else "下載辨識模型（約 240MB）") {
+                        ModelManager.start { okk -> toast(if (okk) "辨識模型下載完成，可以開始上字幕了" else "下載失敗，請檢查網路後再按一次（會接續下載）"); render() }
+                        tick()
+                    }
+                    if (ModelManager.downloading) tick()
+                } else btn("刪除辨識模型（釋放空間）") {
+                    AlertDialog.Builder(this@MainActivity).setMessage("刪除後要用免費模式需重新下載約 240MB，確定？")
+                        .setPositiveButton("刪除") { _, _ -> ModelManager.delete(); render() }.setNegativeButton("取消", null).show()
                 }
-                hint("第一次使用會自動下載該語言的翻譯模型（約 30MB）。翻譯是逐句直翻，品質普通；想要更通順選 Gemini。")
+                hint("用 SenseVoice 開源模型在手機上辨識（中／英／日／韓／粵，會自動判斷語言），不需 Google 語音服務、不限次數。翻譯用手機上的翻譯，各語言第一次會自動下載約 30MB。")
             } else {
                 input("Gemini API Key（到 aistudio.google.com 免費申請）", Prefs.KEY, "", true)
                 input("模型名稱", Prefs.MODEL, Prefs.DEFAULT_MODEL)

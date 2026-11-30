@@ -9,8 +9,8 @@ android {
         applicationId = "tw.local.subtitle"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.2.2"
+        versionCode = 8
+        versionName = "1.3.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     signingConfigs {
@@ -35,7 +35,7 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
     lint { abortOnError = false; checkReleaseBuilds = false }
-    androidResources { noCompress += listOf("txt") }
+    androidResources { noCompress += listOf("txt", "onnx") }
 }
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")

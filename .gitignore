@@ -2,3 +2,5 @@
 *.jks
 signing.properties
 local.properties
+app/src/main/jniLibs/
+app/src/main/assets/silero_vad.onnx

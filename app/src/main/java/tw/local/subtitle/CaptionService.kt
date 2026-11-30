@@ -89,7 +89,7 @@ class CaptionService : Service() {
         if (r.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("音訊擷取初始化失敗")
         record = r
         Overlay.show(this)
-        val e: Engine = if (Prefs.engine == "gemini") GeminiEngine() else OfflineEngine(this) { msg -> switchToGemini(msg) }
+        val e: Engine = if (Prefs.engine == "gemini") GeminiEngine() else SenseVoiceEngine()
         engine = e
         e.start()
         r.startRecording()

@@ -11,10 +11,7 @@ object ShizukuBoost {
             "appops set $p RECORD_AUDIO allow",
             "pm grant $p android.permission.POST_NOTIFICATIONS",
             "dumpsys deviceidle whitelist +$p",
-        ) + (OfflineEngine.pick(App.app)?.packageName?.let { g ->
-            // 語音服務也要能用麥克風權限，否則會回「缺少權限」
-            listOf("pm grant $g android.permission.RECORD_AUDIO", "appops set $g RECORD_AUDIO allow")
-        } ?: emptyList())
+        )
         var ok = 0
         val fails = mutableListOf<String>()
         for (c in cmds) { val r = Shell.exec(c); if (r.ok) ok++ else fails += c.split(' ').getOrElse(3) { c } }
