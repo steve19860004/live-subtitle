@@ -15,4 +15,5 @@ dependencies {
 tasks.test {
     testLogging { showStandardStreams = true; events("passed", "failed") }
     systemProperty("ocr.models", rootProject.file("ocr-models").absolutePath)
+    systemProperty("ocr.frames", rootProject.file("ocr-frames").absolutePath)
 }

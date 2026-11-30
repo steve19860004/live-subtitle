@@ -47,18 +47,13 @@ class OcrCoreTest {
     }
 
     @Test fun subtitles() {
-        val cases = listOf(
-            "今日はとても楽しかったです。また会いましょう" to "ja",
-            "I can't believe we finally made it here" to "en",
-            "这个视频的软件质量很好" to "zh",
-            "오늘 정말 즐거웠어요 다음에 또 만나요" to "ko",
-            "Bonjour, comment allez-vous aujourd'hui" to "fr",
-            "Сегодня очень хорошая погода" to "ru",
-        )
+        val frames = File(System.getProperty("ocr.frames"))
+        val langs = listOf("ja", "en", "zh", "ko", "fr", "ru")
         var worst = 1.0
-        for ((text, lang) in cases) {
+        for (lang in langs) {
+            val text = File(frames, "$lang.txt").readText()
             OcrCore(File(dir, OcrCore.detFile(lang)).path, File(dir, OcrCore.recFile(lang)).path).use { ocr ->
-                val img = frame(text)
+                val img = javax.imageio.ImageIO.read(File(frames, "$lang.png"))
                 // 和手機一樣：只看字幕那一帶，放大兩倍
                 val band = img.getSubimage(0, 900, 1920, 160)
                 val big = BufferedImage(1920 * 2, 320, BufferedImage.TYPE_INT_RGB)
@@ -68,9 +63,9 @@ class OcrCoreTest {
                 }
                 val px = big.getRGB(0, 0, big.width, big.height, null, 0, big.width)
                 val t0 = System.currentTimeMillis()
-                val lines = ocr.run(px, big.width, big.height, 0.6f)
+                val lines = ocr.run(px, big.width, big.height, 0.5f)
                 val got = lines.joinToString(" ") { it.text }
-                // 韓、俄文用的舊版模型不太輸出空白：只比對字母（空白靠翻譯端容錯）
+                // 韓、俄文用的舊版模型不太輸出空白：只比對字母
                 val a = if (lang in setOf("ko", "ru")) acc(text.replace(" ", ""), got.replace(" ", "")) else acc(text, got)
                 worst = minOf(worst, a)
                 println("ocr $lang 正確率 ${(a * 100).toInt()}%（${System.currentTimeMillis() - t0}ms）：$got")

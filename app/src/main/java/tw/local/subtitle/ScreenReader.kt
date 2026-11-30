@@ -172,7 +172,7 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
         crop.getPixels(pxs, 0, crop.width, 0, 0, crop.width, crop.height)
         val bw = crop.width; val bh = crop.height
         crop.recycle()
-        val res = runCatching { engine.run(pxs, bw, bh, 0.6f) }  // 信心太低的多半是認錯，丟掉
+        val res = runCatching { engine.run(pxs, bw, bh, 0.5f) }  // 信心太低的多半是認錯，丟掉
         if (res.isFailure) { status = "文字辨識失敗：${res.exceptionOrNull()?.message}"; return }
         val all = res.getOrThrow().map { OcrCore.Line(it.text, it.score, it.left / scale, it.top / scale, it.right / scale, it.bottom / scale) }
 
