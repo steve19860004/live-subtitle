@@ -8,6 +8,7 @@ object ShizukuBoost {
             "appops set $p PROJECT_MEDIA allow",
             "appops set $p SYSTEM_ALERT_WINDOW allow",
             "pm grant $p android.permission.RECORD_AUDIO",
+            "appops set $p RECORD_AUDIO allow",
             "pm grant $p android.permission.POST_NOTIFICATIONS",
             "dumpsys deviceidle whitelist +$p",
         ) + (OfflineEngine.pick(App.app)?.packageName?.let { g ->
