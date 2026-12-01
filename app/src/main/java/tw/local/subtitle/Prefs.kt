@@ -41,7 +41,7 @@ object Prefs {
         "auto" to "自動偵測（中英日韓粵，最快）",
         "multi" to "自動偵測（全部語言）",
         "en" to "英文", "ja" to "日文", "ko" to "韓文",
-        "zh" to "中文（簡體、大陸片轉繁體）", "yue" to "粵語",
+        "zh" to "中文（簡體影片轉繁體）", "yue" to "粵語",
         "fr" to "法文", "de" to "德文", "es" to "西班牙文", "pt" to "葡萄牙文", "it" to "義大利文",
         "ru" to "俄文", "uk" to "烏克蘭文", "pl" to "波蘭文", "nl" to "荷蘭文", "sv" to "瑞典文",
         "tr" to "土耳其文", "ar" to "阿拉伯文", "hi" to "印地文",
