@@ -179,6 +179,7 @@ class MainActivity : Activity() {
                     BubbleService.start(this@MainActivity)
                 } else BubbleService.stop(this@MainActivity)
             }
+            btn("「字」找不到？重設懸浮按鈕位置") { BubbleService.resetPosition(); toast("已把「字」放回右邊中間") }
             toggle("完全停止字幕時，自動關掉「字」（下次開字幕會自動出現）", BubbleService.AUTO_HIDE, true) { on ->
                 if (on && !CaptionService.alive) BubbleService.stop(this@MainActivity)
                 else if (!on) BubbleService.start(this@MainActivity)

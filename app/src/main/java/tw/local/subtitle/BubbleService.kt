@@ -42,6 +42,11 @@ class BubbleService : Service() {
         }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, BubbleService::class.java)) }
         fun refresh() = App.ui { instance?.update() }
+        /** 把「字」放回右邊中間（拉到螢幕外救不回來時用） */
+        fun resetPosition() {
+            Prefs.put("bubble_side", "right"); Prefs.put("bubble_yr", 0.35f)
+            App.ui { instance?.place() }
+        }
     }
 
     private var wm: WindowManager? = null
@@ -79,8 +84,6 @@ class BubbleService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = Prefs.int("bubble_x", resources.displayMetrics.widthPixels - size)
-            y = Prefs.int("bubble_y", (resources.displayMetrics.heightPixels * 0.35f).toInt())
         }
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var dx = 0f; var dy = 0f; var sx = 0; var sy = 0; var moved = false; var longDone = false
@@ -103,19 +106,36 @@ class BubbleService : Service() {
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     App.main.removeCallbacks(longPress)
                     if (moved) {
-                        // 放開後貼齊左右邊緣
-                        val sw = resources.displayMetrics.widthPixels
-                        p.x = if (p.x + size / 2 < sw / 2) 0 else sw - size
-                        p.y = p.y.coerceIn(0, resources.displayMetrics.heightPixels - size)
-                        runCatching { w.updateViewLayout(v, p) }
-                        Prefs.put("bubble_x", p.x); Prefs.put("bubble_y", p.y)
+                        // 放開後貼齊左右邊緣；存「哪一邊＋高度比例」，轉向後也不會跑到螢幕外
+                        val (sw, sh) = screen()
+                        Prefs.put("bubble_side", if (p.x + size / 2 < sw / 2) "left" else "right")
+                        Prefs.put("bubble_yr", (p.y.toFloat() / (sh - size).coerceAtLeast(1)).coerceIn(0f, 1f))
+                        place()
                     } else if (!longDone && e.action == MotionEvent.ACTION_UP) toggle()
                     update()
                 }
             }
             true
         }
-        runCatching { w.addView(v, p) }.onSuccess { wm = w; view = v; lp = p; update() }.onFailure { stopSelf() }
+        runCatching { w.addView(v, p) }.onSuccess { wm = w; view = v; lp = p; place(); update() }.onFailure { stopSelf() }
+    }
+
+    private fun screen(): Pair<Int, Int> = Region.screen(this).let { it.x to it.y }
+
+    /** 依「左／右邊＋高度比例」擺放，並避開最上面的狀態列與最下面的手勢列 */
+    fun place() {
+        val v = view ?: return; val p = lp ?: return; val w = wm ?: return
+        val (sw, sh) = screen()
+        val size = p.width
+        val top = dp(40); val bottom = sh - size - dp(56)
+        p.x = if (Prefs.str("bubble_side", "right") == "left") 0 else sw - size
+        p.y = (top + Prefs.float("bubble_yr", 0.35f) * (bottom - top)).toInt().coerceIn(top, bottom.coerceAtLeast(top))
+        runCatching { w.updateViewLayout(v, p) }
+    }
+
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c)
+        App.ui(300) { place() } // 轉橫／直之後重新擺回螢幕內
     }
 
     private fun toggle() {

@@ -11,6 +11,8 @@ object Prefs {
     fun put(k: String, v: Boolean) = sp.edit().putBoolean(k, v).apply()
     fun put(k: String, v: Int) = sp.edit().putInt(k, v).apply()
     fun put(k: String, v: String) = sp.edit().putString(k, v).apply()
+    fun put(k: String, v: Float) = sp.edit().putFloat(k, v).apply()
+    fun float(k: String, def: Float) = runCatching { sp.getFloat(k, def) }.getOrDefault(def)
 
     // 設定鍵
     const val ENGINE = "engine"          // offline / gemini
