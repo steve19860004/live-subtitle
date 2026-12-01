@@ -66,6 +66,10 @@ class MainActivity : Activity() {
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+    private fun openUrl(url: String) {
+        runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+            .onFailure { toast("找不到瀏覽器") }
+    }
 
     // ---------- UI 小工具 ----------
     private fun round(c: Int, r: Int = 14) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
@@ -307,6 +311,14 @@ class MainActivity : Activity() {
                 btn("📄 ${Transcript.label(f)}") { exportDialog(f) }
             }
             if (list.isNotEmpty()) hint("點一筆紀錄可匯出。時間從「開始字幕」那一刻起算，SRT 搭配原影片時可能需要在播放器微調時間。")
+        }
+
+        card {
+            title("☕ 支持開發・回報問題")
+            hint("本 App 永久免費、不鎖功能。大部分改進來自網友回報；覺得好用的話，歡迎請開發者喝杯咖啡，讓工具繼續更新。")
+            btn("☕ 支持開發（贊助）", primary = true) { openUrl("https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=subtitle") }
+            btn("🐞 回報 bug") { openUrl("https://github.com/steve19860004/live-subtitle/issues/new?template=bug.yml") }
+            btn("💡 提功能建議") { openUrl("https://github.com/steve19860004/live-subtitle/issues/new?template=feature.yml") }
         }
 
         card {

@@ -23,3 +23,10 @@ Netflix、Disney+ 等有版權保護的 App 會禁止擷取聲音，無法上字
 ## 授權
 
 GPLv3（見 `LICENSE`）。簡繁轉換字典來自 [OpenCC](https://github.com/BYVoid/OpenCC)（Apache 2.0）。© 2026 steve19860004。
+
+## ☕ 支持開發・回報問題
+
+本工具永久免費、不鎖功能，大部分改進來自網友回報。
+
+- 覺得好用：[請開發者喝杯咖啡](https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=subtitle)
+- 遇到問題或想要新功能：[回報 bug／提建議](https://github.com/steve19860004/live-subtitle/issues/new/choose)（請附上機型、系統版本與操作步驟）
