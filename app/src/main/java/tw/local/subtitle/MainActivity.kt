@@ -280,6 +280,18 @@ class MainActivity : Activity() {
                     hint("免費額度每天有上限，連續看長片很容易用完（會顯示 429）。用完時字幕會提示，可切回免費離線模式。")
                 }
             }
+
+            // Gemini 輔助翻譯：免費離線辨識／讀畫面都能加
+            if (Prefs.source == "screen" || Prefs.engine == "offline") {
+                txt("翻譯", 13.5f, tSub)
+                toggle("Gemini 輔助翻譯（翻得比較通順自然）", GeminiTr.KEY, false) { render() }
+                if (Prefs.bool(GeminiTr.KEY)) {
+                    input("Gemini API Key（到 aistudio.google.com 免費申請）", Prefs.KEY, "", true)
+                    input("模型名稱", Prefs.MODEL, Prefs.DEFAULT_MODEL)
+                    hint("辨識照樣在手機上做（免費、即時），只把辨識好的「一句文字」送給 Gemini 翻譯，不送聲音，額度比 Gemini 聽寫模式省很多。講到一半的字幕先用手機翻譯，整句講完再換成 Gemini 的版本。額度用完或沒網路時會自動改回手機翻譯。")
+                } else hint("手機上的翻譯是逐句直翻，直播、口語多的影片可能生硬；想要更自然可以打開 Gemini 輔助翻譯。")
+            }
+            hint("想更準的小技巧：① 知道影片是什麼語言就直接選，不要用自動偵測；② 影片有 CC 字幕時改用「讀畫面字幕」；③ 打開 Gemini 輔助翻譯。")
         }
 
         card {

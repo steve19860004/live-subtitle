@@ -146,16 +146,35 @@ class SenseVoiceEngine : Engine {
     }
 
     @Volatile private var seq = 0
+    /** Gemini 輔助翻譯用：一句一句照順序送，不卡住辨識 */
+    private val gem = java.util.concurrent.Executors.newSingleThreadExecutor()
+    // 自動偵測時，連續幾句都是同一種外語 → 提醒直接選該語言會更準（只提醒一次）
+    private var sameLang = ""; private var sameCount = 0; private var hinted = false
 
     /** final=false 是「講到一半」的即時字幕；舊的翻譯結果晚回來就丟掉 */
     private fun deliver(text: String, tag: String, final: Boolean, wasLive: Boolean, dur: Float = 0f) {
         val l = langOf(tag, text)
         val my = ++seq
         fun show(orig: String, zh: String) {
-            if (my != seq) return
+            if (!final && my != seq) return  // 講到一半的舊結果才丟；整句的一定要顯示
             if (final) { Overlay.sentence(orig, zh, wasLive); Transcript.add(orig, zh, dur) } else Overlay.live(orig, zh)
         }
+        if (final && Prefs.lang == "auto" && l != "zh" && !hinted) {
+            if (l == sameLang) sameCount++ else { sameLang = l; sameCount = 1 }
+            if (sameCount >= 5) { hinted = true; Overlay.notice("看起來是${Prefs.langLabel(l)}：到 ③ 直接選${Prefs.langLabel(l)}會更準") }
+        }
         if (l == "zh") { show("", S2T.convert(text)); return }
+        if (final && GeminiTr.enabled()) {
+            gem.execute {
+                val g = GeminiTr.translate(text, l)
+                if (g != null) show(text, g) else mlkit(text, l, ::show)
+            }
+            return
+        }
+        mlkit(text, l, ::show)
+    }
+
+    private fun mlkit(text: String, l: String, show: (String, String) -> Unit) {
         App.ui {
             val t = translators[l]
             if (t == null || l !in ready) { prepareTranslator(l); show(text, ""); return@ui }
@@ -178,6 +197,7 @@ class SenseVoiceEngine : Engine {
 
     override fun stop() {
         running = false
+        gem.shutdownNow()
         App.ui { translators.values.forEach { runCatching { it.close() } }; translators.clear() }
     }
 }

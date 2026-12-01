@@ -50,6 +50,7 @@ object Tr {
      */
     fun toZh(text: String, l: String): String? {
         if (l == "zh" || l == "yue") return S2T.convert(text)
+        GeminiTr.translate(text, l)?.let { return it }  // 有開 Gemini 輔助翻譯就先用它，失敗再用手機翻譯
         if (mlkit(l) == null) return ""
         val t = synchronized(ready) { if (l in ready) translators[l] else null }
         if (t == null) { prepare(l); return null }
