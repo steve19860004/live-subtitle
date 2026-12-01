@@ -154,12 +154,33 @@ class MainActivity : Activity() {
                 .map { it to runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) }
                 .sortedBy { it.second }
             val items = listOf("" to "全部 App（預設）") + apps
-            App.ui {
-                AlertDialog.Builder(this@MainActivity).setTitle("只聽這個 App 的聲音")
-                    .setItems(items.map { it.second }.toTypedArray()) { _, i ->
-                        Prefs.put(Prefs.ONLY_PKG, items[i].first); restartHint(); render()
-                    }.show()
+            App.ui { showAppPicker(items) }
+        }
+    }
+
+    /** 有搜尋欄的 App 清單：打幾個字（中文名稱或英文都可以）就會篩選 */
+    private fun showAppPicker(items: List<Pair<String, String>>) {
+        val dp = resources.displayMetrics.density
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), 0) }
+        val search = EditText(this).apply { hint = "搜尋 App（例如 YouTube、Netflix、抖音）"; isSingleLine = true }
+        val shown = items.toMutableList()
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, shown.map { it.second }.toMutableList())
+        val list = android.widget.ListView(this).apply { this.adapter = adapter }
+        box.addView(search)
+        box.addView(list, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.55f).toInt()))
+        val dlg = AlertDialog.Builder(this).setTitle("只聽這個 App 的聲音").setView(box).setNegativeButton("取消", null).show()
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) {
+                val q = e.toString().trim().lowercase()
+                shown.clear()
+                shown += if (q.isEmpty()) items else items.filter { it.first.isEmpty() || it.second.lowercase().contains(q) || it.first.lowercase().contains(q) }
+                adapter.clear(); adapter.addAll(shown.map { it.second }); adapter.notifyDataSetChanged()
             }
+        })
+        list.setOnItemClickListener { _, _, i, _ ->
+            Prefs.put(Prefs.ONLY_PKG, shown[i].first); dlg.dismiss(); restartHint(); render()
         }
     }
 
