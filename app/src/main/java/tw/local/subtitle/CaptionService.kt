@@ -106,6 +106,7 @@ class CaptionService : Service() {
             paused = false
             Transcript.begin()
             startedSig = sig()
+            BubbleService.start(this) // 「字」跟著字幕出現（完全停止時會自動關掉）
             if (Prefs.source == "screen") startScreen(mp) else startCapture(mp)
             running = true; alive = true
             refreshTile()
@@ -211,6 +212,7 @@ class CaptionService : Service() {
         Overlay.hide()
         running = false; alive = false; paused = false
         refreshTile()
+        if (BubbleService.autoHide()) BubbleService.stop(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }

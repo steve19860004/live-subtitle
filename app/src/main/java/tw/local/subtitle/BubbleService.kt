@@ -32,6 +32,9 @@ class BubbleService : Service() {
         const val KEY = "bubble"
 
         fun enabled() = Prefs.bool(KEY, true)
+        /** 完全停止字幕時一起關掉「字」，下次開字幕時再自動出現 */
+        const val AUTO_HIDE = "bubble_autohide"
+        fun autoHide() = Prefs.bool(AUTO_HIDE, true)
 
         fun start(ctx: Context) {
             if (!enabled() || !Settings.canDrawOverlays(ctx) || instance != null) return

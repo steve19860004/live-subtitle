@@ -59,7 +59,11 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
-    override fun onResume() { super.onResume(); BubbleService.start(this); render() }
+    override fun onResume() {
+        super.onResume()
+        if (!BubbleService.autoHide() || CaptionService.alive) BubbleService.start(this)
+        render()
+    }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
@@ -170,6 +174,10 @@ class MainActivity : Activity() {
                     if (!Overlay.canDraw(this@MainActivity)) toast("請先到 ② 允許「顯示在其他 App 上層」")
                     BubbleService.start(this@MainActivity)
                 } else BubbleService.stop(this@MainActivity)
+            }
+            toggle("完全停止字幕時，自動關掉「字」（下次開字幕會自動出現）", BubbleService.AUTO_HIDE, true) { on ->
+                if (on && !CaptionService.alive) BubbleService.stop(this@MainActivity)
+                else if (!on) BubbleService.start(this@MainActivity)
             }
             hint("按開始後切到 YouTube、瀏覽器或任何影片 App 播放即可。字幕可以上下拖曳調整位置。\n小技巧：把下拉選單的「繁中字幕」圖塊加進快速設定，看片時一鍵開關。")
         }
