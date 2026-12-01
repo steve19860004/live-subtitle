@@ -30,7 +30,6 @@ object GeminiTr {
 ${if (ctx.isNotEmpty()) "前面幾句（只供參考，不要重翻）：\n$ctx\n" else ""}要翻的句子：$text"""
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
-            .put("generationConfig", JSONObject().put("temperature", 0.2))
         return try {
             val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent").openConnection() as HttpURLConnection
             c.requestMethod = "POST"; c.doOutput = true
