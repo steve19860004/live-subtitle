@@ -41,7 +41,7 @@ class CaptionService : Service() {
         fun resume(ctx: Context) = send(ctx, ACTION_RESUME)
 
         /** 啟動時的設定（字幕來源／語言／引擎）；設定改了就要整個重開才會套用 */
-        fun sig() = "${Prefs.source}|${Prefs.lang}|${Prefs.engine}"
+        fun sig() = "${Prefs.source}|${Prefs.lang}|${Prefs.engine}|${Prefs.str(Prefs.ONLY_PKG)}"
         @Volatile var startedSig = ""
             private set
 
@@ -138,11 +138,18 @@ class CaptionService : Service() {
     private fun startCapture(mp: MediaProjection) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             throw IllegalStateException("缺少錄音權限")
-        val cfg = AudioPlaybackCaptureConfiguration.Builder(mp)
+        val b = AudioPlaybackCaptureConfiguration.Builder(mp)
             .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
             .addMatchingUsage(AudioAttributes.USAGE_GAME)
             .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-            .build()
+        // 只聽指定 App：例如同時開音樂和影集，只翻譯其中一個
+        val only = Prefs.str(Prefs.ONLY_PKG)
+        if (only.isNotEmpty()) {
+            runCatching { packageManager.getApplicationInfo(only, 0).uid }
+                .onSuccess { b.addMatchingUid(it) }
+                .onFailure { Overlay.notice("找不到指定的 App，改成聽全部聲音") }
+        }
+        val cfg = b.build()
         val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
             .setSampleRate(Engine.RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
         val min = AudioRecord.getMinBufferSize(Engine.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)

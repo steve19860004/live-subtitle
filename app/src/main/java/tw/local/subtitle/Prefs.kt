@@ -51,6 +51,7 @@ object Prefs {
     val senseLangs = setOf("auto", "en", "ja", "ko", "zh", "yue")
     val needWhisper get() = engine == "offline" && source == "audio" && lang !in senseLangs
 
+    const val ONLY_PKG = "only_pkg"      // 只聽這個 App 的聲音（空字串＝全部）
     const val SOURCE = "source"          // audio 聽聲音 / screen 讀畫面字幕
     val source get() = str(SOURCE, "audio")
 

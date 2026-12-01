@@ -144,6 +144,25 @@ class MainActivity : Activity() {
         })
     }
 
+    /** 列出手機上的 App，選一個「只聽它的聲音」 */
+    private fun pickApp() {
+        toast("讀取 App 清單中…")
+        App.bg {
+            val pm = packageManager
+            val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                .map { it.activityInfo.packageName }.distinct().filter { it != packageName }
+                .map { it to runCatching { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() }.getOrDefault(it) }
+                .sortedBy { it.second }
+            val items = listOf("" to "全部 App（預設）") + apps
+            App.ui {
+                AlertDialog.Builder(this@MainActivity).setTitle("只聽這個 App 的聲音")
+                    .setItems(items.map { it.second }.toTypedArray()) { _, i ->
+                        Prefs.put(Prefs.ONLY_PKG, items[i].first); restartHint(); render()
+                    }.show()
+            }
+        }
+    }
+
     /** 字幕來源／語言／引擎改了：舊的字幕工作不能直接換模式，先完全停止，下次開就是新設定 */
     private fun restartHint() {
         if (CaptionService.alive) {
@@ -248,6 +267,12 @@ class MainActivity : Activity() {
             })
 
             if (Prefs.source == "audio") {
+                val only = Prefs.str(Prefs.ONLY_PKG)
+                val onlyName = if (only.isEmpty()) "全部 App" else runCatching {
+                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(only, 0)).toString()
+                }.getOrDefault(only)
+                txt("要聽哪個 App 的聲音：$onlyName", 13.5f, tSub)
+                btn("選擇只聽某個 App（例如邊聽音樂邊看影集，只翻其中一個）") { pickApp() }
                 txt("引擎", 13.5f, tSub)
                 radios(listOf(
                     "offline" to "免費離線（手機上辨識＋翻譯，不限次數）",
