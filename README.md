@@ -22,7 +22,22 @@ Netflix、Disney+ 等有版權保護的 App 會禁止擷取聲音，無法上字
 
 ## 授權
 
-GPLv3（見 `LICENSE`）。簡繁轉換字典來自 [OpenCC](https://github.com/BYVoid/OpenCC)（Apache 2.0）。© 2026 steve19860004。
+本 App 原始碼為 GPLv3（見 `LICENSE`），© 2026 steve19860004。
+
+使用的第三方元件與模型（模型都在第一次使用時才下載，不包含在 APK 裡）：
+
+| 元件／模型 | 用途 | 授權 |
+|---|---|---|
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)（k2-fsa） | 手機上語音辨識引擎、VAD 切句 | Apache 2.0 |
+| [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)（阿里巴巴 FunAudioLLM，sherpa-onnx 轉檔版） | 中／英／日／韓／粵辨識 | [FunASR 模型授權](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE) |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | 偵測有人講話、切句 | MIT |
+| [Whisper small](https://github.com/openai/whisper)（OpenAI，sherpa-onnx 轉檔版） | 其他語言辨識 | MIT |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | 執行讀畫面文字辨識模型 | MIT |
+| [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) PP-OCRv5／v6（[RapidOCR](https://github.com/RapidAI/RapidOCR) 轉檔版） | 讀畫面字幕 | Apache 2.0 |
+| [OpenCC](https://github.com/BYVoid/OpenCC) | 簡體轉台灣繁體字典 | Apache 2.0 |
+| Google ML Kit（翻譯、語言判斷） | 手機上翻譯 | [ML Kit 服務條款](https://developers.google.com/ml-kit/terms) |
+| Gemini API（選用） | 輔助翻譯，使用者自備金鑰 | [Gemini API 條款](https://ai.google.dev/gemini-api/terms) |
+
 
 ## ☕ 支持開發・回報問題
 

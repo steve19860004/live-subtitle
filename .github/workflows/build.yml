@@ -3,6 +3,7 @@ name: Build APK
 on:
   push:
     branches: [ main ]
+    paths-ignore: [ '**.md' ]   # 只改說明文件不重新編譯
   workflow_dispatch:
 
 permissions:
