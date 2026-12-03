@@ -82,6 +82,13 @@ jobs:
           cp app/build/outputs/bundle/playRelease/app-play-release.aab play/LiveSubtitle-play-v$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)-build${{ github.run_number }}.aab
           ls -la out play
 
+      - name: 確認用固定簽名金鑰（指紋要和正式金鑰一樣）
+        run: |
+          AS=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          $AS verify --print-certs out/LiveSubtitle.apk | tee /tmp/cert.txt
+          grep -qi "1048264875002cf0fc796f2b40b47ca1b79395bd57a9a0000479e2d3f52e86ca" /tmp/cert.txt \
+            && echo "✓ 正式簽名金鑰" || echo "::warning::不是正式簽名金鑰（Secrets 沒設好），這版不能覆蓋安裝"
+
       - name: 16KB 記憶體分頁檢查（Google Play 規定）
         run: python3 .github/check_16kb.py out/LiveSubtitle.apk play/*.aab || echo "::warning::16KB 檢查沒過，上架前要處理"
 
