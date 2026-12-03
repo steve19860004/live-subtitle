@@ -241,6 +241,10 @@ class MainActivity : Activity() {
             status("不受電池最佳化限制（避免背景被殺）", Background.batteryOk(this@MainActivity)) { Background.requestBattery(this@MainActivity) }
             btn(Background.vendorLabel()) { Background.openVendor(this@MainActivity) }
             hint(Background.vendorHint())
+            if (BuildConfig.PLAY) {
+                hint("第一次開字幕時選「整個螢幕 → 開始」（只拿聲音，不錄畫面），之後點「字」只是暫停／繼續，不會再跳確認；只有「完全停止」或重開機後才需要再確認一次。")
+                return@card
+            }
             txt("── 選用：Shizuku 加強模式 ──", 13f, tSub)
             txt(Shell.statusText(), 13.5f, if (Shell.ready()) ok else tSub)
             btn(if (Shell.ready()) "Shizuku 一鍵授權（免每次確認視窗）" else "連接 Shizuku（選用加強模式）") {

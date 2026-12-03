@@ -19,7 +19,7 @@ class StartActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Shell.ready()) {
+        if (!BuildConfig.PLAY && Shell.ready()) {
             // Shizuku 加強模式：先自動補齊權限、免除每次的擷取確認視窗
             App.bg { ShizukuBoost.grantAll(); App.ui { proceed() } }
         } else proceed()

@@ -11,7 +11,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
-        Shell.init()
+        if (!BuildConfig.PLAY) Shell.init()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CH, "字幕執行中", NotificationManager.IMPORTANCE_LOW)
         )

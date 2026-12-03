@@ -4,14 +4,22 @@ plugins {
 }
 android {
     namespace = "tw.local.subtitle"
-    compileSdk = 35
+    compileSdk = 36
     defaultConfig {
         applicationId = "tw.local.subtitle"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 22
-        versionName = "1.10.1"
+        targetSdk = 36   // Google Play：2026-08-31 起新 App／更新都要 Android 16（API 36）
+        versionCode = 23
+        versionName = "1.11.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+    }
+    buildFeatures { buildConfig = true }
+    // 兩個版本：github＝完整功能（含 Shizuku 加強模式），放 GitHub Releases；
+    //          play＝符合 Google Play 政策（拿掉 Shizuku、直接請求電池白名單），編成 AAB 上架
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") { dimension = "store"; buildConfigField("boolean", "PLAY", "false") }
+        create("play") { dimension = "store"; buildConfigField("boolean", "PLAY", "true") }
     }
     signingConfigs {
         create("release") {

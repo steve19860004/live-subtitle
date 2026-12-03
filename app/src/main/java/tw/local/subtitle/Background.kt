@@ -20,6 +20,12 @@ object Background {
 
     @SuppressLint("BatteryLife")
     fun requestBattery(ctx: Context) {
+        // Play 版不能用「直接請求加入白名單」（Google 政策限制），改開系統的電池最佳化清單讓使用者自己設定
+        if (BuildConfig.PLAY) {
+            runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+                .onFailure { openVendor(ctx) }
+            return
+        }
         runCatching {
             ctx.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${ctx.packageName}")))
         }.onFailure { runCatching { ctx.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) } }

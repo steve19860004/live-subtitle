@@ -71,13 +71,25 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: gradle :app:assembleRelease --stacktrace
+        # github＝完整版 APK（放 Releases）；play＝Google Play 上架用 AAB（只放 Artifacts）
+        run: gradle :app:assembleGithubRelease :app:bundlePlayRelease --stacktrace
 
-      - name: Rename APK
+      - name: Rename APK / AAB
         run: |
-          mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/LiveSubtitle-build${{ github.run_number }}.apk
-          cp app/build/outputs/apk/release/app-release.apk out/LiveSubtitle.apk
+          mkdir -p out play
+          cp app/build/outputs/apk/github/release/app-github-release.apk out/LiveSubtitle-build${{ github.run_number }}.apk
+          cp app/build/outputs/apk/github/release/app-github-release.apk out/LiveSubtitle.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab play/LiveSubtitle-play-v$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)-build${{ github.run_number }}.aab
+          ls -la out play
+
+      - name: 16KB 記憶體分頁檢查（Google Play 規定）
+        run: python3 .github/check_16kb.py out/LiveSubtitle.apk play/*.aab || echo "::warning::16KB 檢查沒過，上架前要處理"
+
+      - name: Google Play 上架檔（AAB）
+        uses: actions/upload-artifact@v4
+        with:
+          name: LiveSubtitle-play-aab-build${{ github.run_number }}
+          path: play/*.aab
 
       - uses: actions/upload-artifact@v4
         with:
