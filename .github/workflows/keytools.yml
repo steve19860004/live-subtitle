@@ -85,7 +85,7 @@ jobs:
           fi
           java -jar pepk.jar --keystore=release.keystore --alias="$ALIAS" --output=play-signing-key.zip \
             --include-cert --rsa-aes-encryption $ENC \
-            --keystore-pass="pass:$STORE_PW" --key-pass="pass:$KEY_PW"
+            --keystore-pass="$STORE_PW" --key-pass="$KEY_PW"
           rm -f release.keystore
           mkdir -p "$GITHUB_WORKSPACE/out" && mv play-signing-key.zip "$GITHUB_WORKSPACE/out/"
           ls -la "$GITHUB_WORKSPACE/out"
