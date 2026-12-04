@@ -213,6 +213,9 @@ class MainActivity : Activity() {
                 else -> btn("開始上字幕", true) { startActivity(Intent(this@MainActivity, StartActivity::class.java)) }
             }
             toggle("關字幕時只暫停（保留授權，再開不用按確認，免 Shizuku）", CaptionService.KEEP, true) { render() }
+            if (BuildConfig.PLAY) {
+                hint("看片時開關字幕：① 下拉通知列，點字幕通知上的「暫停／繼續」；② 把下拉選單的「繁中字幕」圖塊加進快速設定，一鍵開關。\n（懸浮按鈕「字」只有 GitHub 版有）")
+            } else {
             toggle("懸浮按鈕「字」：在任何 App 點一下開／關字幕（長按開設定）", BubbleService.KEY, true) { on ->
                 if (on) {
                     if (!Overlay.canDraw(this@MainActivity)) toast("請先到 ② 允許「顯示在其他 App 上層」")
@@ -223,6 +226,7 @@ class MainActivity : Activity() {
             toggle("完全停止字幕時，自動關掉「字」（下次開字幕會自動出現）", BubbleService.AUTO_HIDE, true) { on ->
                 if (on && !CaptionService.alive) BubbleService.stop(this@MainActivity)
                 else if (!on) BubbleService.start(this@MainActivity)
+            }
             }
             hint("按開始後切到 YouTube、瀏覽器或任何影片 App 播放即可。字幕可以上下拖曳調整位置。\n小技巧：把下拉選單的「繁中字幕」圖塊加進快速設定，看片時一鍵開關。")
         }
@@ -377,9 +381,16 @@ class MainActivity : Activity() {
         }
 
         card {
-            title("☕ 支持開發・回報問題")
-            hint("本 App 永久免費、不鎖功能。大部分改進來自網友回報；覺得好用的話，歡迎請開發者喝杯咖啡，讓工具繼續更新。")
-            btn("☕ 支持開發（贊助）", primary = true) { openUrl("https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=subtitle") }
+            // Google Play 版不能放 App 外的贊助連結（Play 付款政策），只留回報管道
+            if (BuildConfig.PLAY) {
+                title("回報問題")
+                hint("本 App 永久免費、不鎖功能。大部分改進來自網友回報，歡迎告訴我哪裡有問題。")
+            } else {
+                title("☕ 支持開發・回報問題")
+                hint("本 App 永久免費、不鎖功能。大部分改進來自網友回報；覺得好用的話，歡迎請開發者喝杯咖啡，讓工具繼續更新。")
+                btn("☕ 支持開發（贊助）", primary = true) { openUrl("https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=subtitle") }
+            }
+            btn("🚩 回報不當或錯誤的 AI 字幕") { Report.show(this@MainActivity) }
             btn("🐞 回報 bug") { openUrl("https://github.com/steve19860004/live-subtitle/issues/new?template=bug.yml") }
             btn("💡 提功能建議") { openUrl("https://github.com/steve19860004/live-subtitle/issues/new?template=feature.yml") }
         }

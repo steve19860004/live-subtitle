@@ -31,7 +31,8 @@ class BubbleService : Service() {
         private var instance: BubbleService? = null
         const val KEY = "bubble"
 
-        fun enabled() = Prefs.bool(KEY, true)
+        // Play 版沒有懸浮按鈕（特殊用途前景服務容易被 Play 退件），改用通知列按鈕＋快速設定開關
+        fun enabled() = !BuildConfig.PLAY && Prefs.bool(KEY, true)
         /** 完全停止字幕時一起關掉「字」，下次開字幕時再自動出現 */
         const val AUTO_HIDE = "bubble_autohide"
         fun autoHide() = Prefs.bool(AUTO_HIDE, true)

@@ -242,12 +242,18 @@ class CaptionService : Service() {
         }
         val b = Notification.Builder(this, App.CH)
             .setSmallIcon(R.drawable.ic_tile)
-            .setContentTitle(if (paused) "繁中字幕已暫停（點懸浮按鈕「字」繼續）" else "繁中字幕執行中")
+            .setContentTitle(if (!paused) "繁中字幕執行中" else if (BuildConfig.PLAY) "繁中字幕已暫停（點「繼續」或快速設定開關）" else "繁中字幕已暫停（點懸浮按鈕「字」繼續）")
             .setContentText(screen?.status ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式")
             .setStyle(Notification.BigTextStyle().bigText(screen?.status?.let { "${Prefs.langLabel()} → 繁中｜$mode\n$it" } ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式"))
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "完全停止", stop).build())
             .setOngoing(true)
+        if (BuildConfig.PLAY) {
+            // Play 版沒有懸浮按鈕：在通知上放暫停／繼續
+            val act = if (paused) ACTION_RESUME else ACTION_PAUSE
+            val pr = PendingIntent.getService(this, 4, Intent(this, CaptionService::class.java).setAction(act), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            b.addAction(Notification.Action.Builder(null, if (paused) "繼續" else "暫停", pr).build())
+        }
         if (Prefs.source == "screen") {
             val pick = PendingIntent.getService(this, 3, Intent(this, CaptionService::class.java).setAction(ACTION_PICK), PendingIntent.FLAG_IMMUTABLE)
             b.addAction(Notification.Action.Builder(null, "框選字幕範圍", pick).build())
