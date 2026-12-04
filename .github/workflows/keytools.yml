@@ -33,7 +33,7 @@ jobs:
     steps:
       - name: 複製 4 個簽名 Secrets
         env:
-          GH_TOKEN: ${{ secrets.COPY_TOKEN }}
+          COPY_TOKEN: ${{ secrets.COPY_TOKEN }}
           KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
           STORE_PW: ${{ secrets.SIGNING_STORE_PASSWORD }}
           ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
@@ -41,6 +41,8 @@ jobs:
           TARGET: steve19860004/${{ inputs.repo }}
         run: |
           set -e
+          # 貼上時常會多帶換行或空白，先去掉
+          export GH_TOKEN="$(printf '%s' "$COPY_TOKEN" | tr -d '[:space:]')"
           [ -n "$GH_TOKEN" ] || { echo "::error::還沒設定 COPY_TOKEN"; exit 1; }
           [ -n "$KS_B64" ] || { echo "::error::這個 repo 沒有簽名 Secrets"; exit 1; }
           printf '%s' "$KS_B64"   | gh secret set SIGNING_KEYSTORE_B64   -R "$TARGET"
