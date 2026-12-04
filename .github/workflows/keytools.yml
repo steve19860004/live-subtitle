@@ -1,0 +1,90 @@
+name: 簽名金鑰工具（手動執行）
+
+# 只能由 repo 擁有者手動執行（Actions → 簽名金鑰工具 → Run workflow）。
+# copy：把這個 repo 的 4 個簽名 Secrets 複製到另一個 repo（需要 COPY_TOKEN：只開該 repo「Secrets 讀寫」權限的 fine-grained token）
+# pepk：把簽名金鑰用 Google Play 提供的公鑰加密，產生上傳給 Play 應用程式簽署用的 zip（只有 Google 解得開）
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "copy＝複製 Secrets；pepk＝匯出給 Google Play 的加密金鑰"
+        required: true
+        default: copy
+        type: choice
+        options: [copy, pepk]
+      repo:
+        description: "copy：要複製到哪個 repo（只填名稱）"
+        required: false
+        default: stock-radar
+      pem_url:
+        description: "pepk：Play 管理中心提供的加密公鑰（.pem）網址，或留空改用 hex"
+        required: false
+      enc_hex:
+        description: "pepk：Play 管理中心提供的加密金鑰（hex 字串，舊版介面）"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  copy:
+    if: inputs.action == 'copy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 複製 4 個簽名 Secrets
+        env:
+          GH_TOKEN: ${{ secrets.COPY_TOKEN }}
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          STORE_PW: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          TARGET: steve19860004/${{ inputs.repo }}
+        run: |
+          set -e
+          [ -n "$GH_TOKEN" ] || { echo "::error::還沒設定 COPY_TOKEN"; exit 1; }
+          [ -n "$KS_B64" ] || { echo "::error::這個 repo 沒有簽名 Secrets"; exit 1; }
+          printf '%s' "$KS_B64"   | gh secret set SIGNING_KEYSTORE_B64   -R "$TARGET"
+          printf '%s' "$STORE_PW" | gh secret set SIGNING_STORE_PASSWORD -R "$TARGET"
+          printf '%s' "$ALIAS"    | gh secret set SIGNING_KEY_ALIAS      -R "$TARGET"
+          printf '%s' "$KEY_PW"   | gh secret set SIGNING_KEY_PASSWORD   -R "$TARGET"
+          echo "✓ 已複製到 $TARGET"
+
+  pepk:
+    if: inputs.action == 'pepk'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: 用 Google 的 PEPK 工具加密簽名金鑰
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          STORE_PW: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          PEM_URL: ${{ inputs.pem_url }}
+          ENC_HEX: ${{ inputs.enc_hex }}
+        run: |
+          set -e
+          cd "$RUNNER_TEMP"
+          echo "$KS_B64" | base64 -d > release.keystore
+          curl -fsSL -o pepk.jar https://www.gstatic.com/play-apps-publisher-rapid/signing-tool/prod/pepk.jar
+          java -jar pepk.jar --help 2>&1 | head -40 || true
+          if [ -n "$PEM_URL" ]; then
+            curl -fsSL -o enc.pem "$PEM_URL"
+            ENC="--encryption-key-path=enc.pem"
+          else
+            ENC="--encryptionkey=$ENC_HEX"
+          fi
+          java -jar pepk.jar --keystore=release.keystore --alias="$ALIAS" --output=play-signing-key.zip \
+            --include-cert --rsa-aes-encryption $ENC \
+            --keystore-pass="pass:$STORE_PW" --key-pass="pass:$KEY_PW"
+          rm -f release.keystore
+          mkdir -p "$GITHUB_WORKSPACE/out" && mv play-signing-key.zip "$GITHUB_WORKSPACE/out/"
+          ls -la "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: play-signing-key-encrypted
+          path: out/play-signing-key.zip
+          retention-days: 1
