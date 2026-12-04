@@ -11,7 +11,7 @@ on:
         required: true
         default: copy
         type: choice
-        options: [copy, pepk, stage]
+        options: [copy, pepk, stage, cleanup]
       repo:
         description: "copy：要複製到哪個 repo（只填名稱）"
         required: false
@@ -117,3 +117,13 @@ jobs:
           cd up && git init -q -b play-upload && git add . \
             && git -c user.name=steve19860004 -c user.email=steve19860004@users.noreply.github.com commit -qm "Play 上架用 AAB（暫存）" \
             && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" play-upload
+
+  cleanup:
+    if: inputs.action == 'cleanup'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 刪除暫存分支（play-upload、play-key、play-pem）
+        run: |
+          for b in play-upload play-key play-pem; do
+            git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" --delete "$b" || true
+          done
