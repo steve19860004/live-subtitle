@@ -122,9 +122,9 @@ jobs:
     if: inputs.action == 'cleanup'
     runs-on: ubuntu-latest
     steps:
-      - name: 刪除暫存分支（play-upload、play-key、play-pem）
+      - name: 刪除暫存分支（play-upload、play-key、play-pem、play-assets）
         run: |
           git init -q tmp && cd tmp
-          for b in play-upload play-key play-pem; do
+          for b in play-upload play-key play-pem play-assets; do
             git push -q "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" --delete "$b" || true
           done
