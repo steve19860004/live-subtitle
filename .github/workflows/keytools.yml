@@ -11,7 +11,7 @@ on:
         required: true
         default: copy
         type: choice
-        options: [copy, pepk]
+        options: [copy, pepk, stage]
       repo:
         description: "copy：要複製到哪個 repo（只填名稱）"
         required: false
@@ -22,9 +22,13 @@ on:
       enc_hex:
         description: "pepk：Play 管理中心提供的加密金鑰（hex 字串，舊版介面）"
         required: false
+      run_id:
+        description: "stage：要取哪一次 Build APK 的 AAB（run id）"
+        required: false
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 jobs:
   copy:
@@ -85,8 +89,31 @@ jobs:
           rm -f release.keystore
           mkdir -p "$GITHUB_WORKSPACE/out" && mv play-signing-key.zip "$GITHUB_WORKSPACE/out/"
           ls -la "$GITHUB_WORKSPACE/out"
+      - name: 暫存到 play-key 分支（已用 Google 公鑰加密，只有 Google 解得開；上傳完會刪掉）
+        run: |
+          cd out && git init -q -b play-key && git add . \
+            && git -c user.name=steve19860004 -c user.email=steve19860004@users.noreply.github.com commit -qm "Play 應用程式簽署用加密金鑰（暫存）" \
+            && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" play-key
       - uses: actions/upload-artifact@v4
         with:
           name: play-signing-key-encrypted
           path: out/play-signing-key.zip
           retention-days: 1
+
+  stage:
+    if: inputs.action == 'stage'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          pattern: "*play-aab*"
+          path: dl
+          merge-multiple: true
+      - name: 暫存 AAB 到 play-upload 分支（上傳到 Play 管理中心用，用完刪掉）
+        run: |
+          mkdir up && cp dl/*.aab up/ && ls -la up
+          cd up && git init -q -b play-upload && git add . \
+            && git -c user.name=steve19860004 -c user.email=steve19860004@users.noreply.github.com commit -qm "Play 上架用 AAB（暫存）" \
+            && git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" play-upload
