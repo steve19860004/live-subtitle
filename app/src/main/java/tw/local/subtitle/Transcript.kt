@@ -54,7 +54,7 @@ object Transcript {
 
     /** 只保留最近 30 筆 */
     private fun prune() {
-        dir.listFiles { x -> x.name.endsWith(".tsv") }?.sortedByDescending { it.name }?.drop(30)?.forEach { it.delete() }
+        dir.listFiles { x -> x.name.endsWith(".tsv") }?.sortedByDescending { it.name }?.drop(30)?.forEach { it.delete(); Summary.cacheFile(it).delete() }
     }
 
     data class Line(val st: Long, val en: Long, val orig: String, val zh: String)
@@ -81,6 +81,7 @@ object Transcript {
 
     fun toTxt(f: File): String = buildString {
         append("即時繁中字幕 紀錄 ${label(f)}\n（時間從開始字幕起算）\n\n")
+        Summary.cached(f)?.let { append("【AI 重點摘要】\n").append(it.trim()).append("\n\n【完整字幕】\n") }
         for (l in lines(f)) {
             append("[${hms(l.st, false)}] ").append(l.zh.ifBlank { l.orig }).append('\n')
             if (l.orig.isNotBlank() && l.zh.isNotBlank()) append("           ").append(l.orig).append('\n')

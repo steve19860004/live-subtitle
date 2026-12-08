@@ -375,9 +375,9 @@ class MainActivity : Activity() {
             val list = Transcript.sessions()
             if (list.isEmpty()) hint("還沒有紀錄。開字幕看影片後，這裡會出現每一次的字幕紀錄（保留最近 30 筆）。")
             list.take(8).forEach { f ->
-                btn("📄 ${Transcript.label(f)}") { exportDialog(f) }
+                btn((if (Summary.cached(f) != null) "✨ " else "📄 ") + Transcript.label(f)) { exportDialog(f) }
             }
-            if (list.isNotEmpty()) hint("點一筆紀錄可匯出。時間從「開始字幕」那一刻起算，SRT 搭配原影片時可能需要在播放器微調時間。")
+            if (list.isNotEmpty()) hint("點一筆紀錄可看全文、匯出，或用 Gemini 整理成重點摘要（只送文字、不送聲音，一筆用 1 次額度，整理過的會存起來不重複花額度）。時間從「開始字幕」那一刻起算，SRT 搭配原影片時可能需要在播放器微調時間。")
         }
 
         card {
@@ -407,19 +407,96 @@ class MainActivity : Activity() {
     }
 
     private fun exportDialog(f: java.io.File) {
-        val opts = arrayOf("存成 TXT（閱讀用）", "存成 SRT 雙語字幕檔", "存成 SRT 只有中文", "分享 TXT（LINE／雲端…）", "分享 SRT 雙語", "刪除這筆紀錄")
+        val hasSum = Summary.cached(f) != null
+        val opts = arrayOf(
+            if (hasSum) "✨ 看 AI 重點摘要" else "✨ AI 重點摘要（Gemini，用 1 次額度）",
+            "👀 看全文",
+            "存成 TXT（閱讀用）", "存成 SRT 雙語字幕檔", "存成 SRT 只有中文", "分享 TXT（LINE／雲端…）", "分享 SRT 雙語", "刪除這筆紀錄")
         AlertDialog.Builder(this).setTitle(Transcript.label(f)).setItems(opts) { _, i ->
             runCatching {
                 when (i) {
-                    0 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "txt", Transcript.toTxt(f)))
-                    1 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, true)))
-                    2 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, false)))
-                    3 -> Transcript.share(this, f, "txt", Transcript.toTxt(f))
-                    4 -> Transcript.share(this, f, "srt", Transcript.toSrt(f, true))
-                    5 -> { f.delete(); render() }
+                    0 -> Summary.cached(f)?.let { showSummary(f, it) } ?: runSummary(f)
+                    1 -> showText(Transcript.label(f), Transcript.toTxt(f))
+                    2 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "txt", Transcript.toTxt(f)))
+                    3 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, true)))
+                    4 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, false)))
+                    5 -> Transcript.share(this, f, "txt", Transcript.toTxt(f))
+                    6 -> Transcript.share(this, f, "srt", Transcript.toSrt(f, true))
+                    7 -> AlertDialog.Builder(this).setMessage("確定刪除這筆字幕紀錄？").setNegativeButton("取消", null)
+                        .setPositiveButton("刪除") { _, _ -> f.delete(); Summary.cacheFile(f).delete(); render() }.show()
                 }
             }.onFailure { toast("失敗：${it.message}") }
         }.show()
+    }
+
+    /** 可捲動、可選取複製的文字視窗 */
+    private fun textView(body: String) = ScrollView(this).apply {
+        addView(TextView(this@MainActivity).apply {
+            text = body; textSize = 15f; setTextColor(tMain); setTextIsSelectable(true)
+            setPadding(dp(20), dp(12), dp(20), dp(12)); setLineSpacing(0f, 1.15f)
+        })
+    }
+
+    private fun showText(title: String, body: String) {
+        AlertDialog.Builder(this).setTitle(title).setView(textView(body))
+            .setPositiveButton("關閉", null)
+            .setNeutralButton("複製") { _, _ -> copy(body) }.show()
+    }
+
+    private fun copy(s: String) {
+        getSystemService(android.content.ClipboardManager::class.java)
+            .setPrimaryClip(android.content.ClipData.newPlainText("字幕摘要", s))
+        toast("已複製")
+    }
+
+    private fun showSummary(f: java.io.File, sum: String) {
+        val share = "【${Transcript.label(f)} 重點摘要】\n$sum"
+        AlertDialog.Builder(this).setTitle("✨ AI 重點摘要").setView(textView(sum))
+            .setPositiveButton("分享") { _, _ ->
+                runCatching { startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, share), "分享摘要")) }
+                    .onFailure { toast("找不到可以分享的 App") }
+            }
+            .setNegativeButton("複製") { _, _ -> copy(share) }
+            .setNeutralButton("重新摘要") { _, _ -> runSummary(f) }.show()
+    }
+
+    private fun runSummary(f: java.io.File) {
+        if (Prefs.str(Prefs.KEY).isBlank()) { askKey { runSummary(f) }; return }
+        val msg = TextView(this).apply { text = "思考中…"; textSize = 15f; setTextColor(tMain); setPadding(dp(24), dp(18), dp(24), dp(18)) }
+        var done = false
+        val dlg = AlertDialog.Builder(this).setTitle("✨ AI 重點摘要").setView(msg).setCancelable(false)
+            .setNegativeButton("取消") { _, _ -> done = true }.show()
+        val t0 = System.currentTimeMillis()
+        fun tick() { if (!done) { msg.text = "思考中…（已等 ${(System.currentTimeMillis() - t0) / 1000} 秒）"; App.ui(1000) { tick() } } }
+        tick()
+        App.bg {
+            val r = runCatching { Summary.summarize(f) }
+            App.ui {
+                if (done) return@ui
+                done = true
+                runCatching { dlg.dismiss() }
+                if (isFinishing) return@ui
+                r.onSuccess { showSummary(f, it); render() }
+                    .onFailure { e ->
+                        val m = e.message ?: "未知錯誤"
+                        if (m.contains("Key")) askKey(m) { runSummary(f) } else toast(m)
+                    }
+            }
+        }
+    }
+
+    private fun askKey(reason: String = "AI 重點摘要需要 Gemini API Key（到 aistudio.google.com 免費申請），只存在這支手機裡。", then: () -> Unit) {
+        val et = EditText(this).apply {
+            hint = "貼上 Gemini API Key"; setText(Prefs.str(Prefs.KEY)); isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val wrap = LinearLayout(this).apply { setPadding(dp(20), dp(4), dp(20), 0); addView(et, LinearLayout.LayoutParams(-1, -2)) }
+        AlertDialog.Builder(this).setTitle("Gemini API Key").setMessage(reason).setView(wrap)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("確定") { _, _ ->
+                val k = et.text.toString().trim()
+                if (k.isEmpty()) toast("沒有填 Key") else { Prefs.put(Prefs.KEY, k); then() }
+            }.show()
     }
 
     private fun preview() {
