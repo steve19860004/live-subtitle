@@ -94,7 +94,7 @@ class SenseVoiceEngine : Engine {
         try {
             while (running) {
                 val chunk = q.poll(200, TimeUnit.MILLISECONDS)
-                if (!joiner.empty && joiner.ready(System.currentTimeMillis())) flush()  // 停頓超過 2 秒：這句就是講完了
+                if (!joiner.empty && joiner.ready(System.currentTimeMillis(), vad.isSpeechDetected())) flush()  // 停頓超過 2 秒：這句就是講完了
                 if (chunk == null) continue
                 buf += chunk
                 var off = 0
@@ -169,7 +169,7 @@ class SenseVoiceEngine : Engine {
             if (!TextFix.tooShort(t, l)) emit(t, l, false, true, 0, now)
             return
         }
-        if (joiner.empty && TextFix.isFiller(text, l)) return
+        if (joiner.empty && TextFix.isNoise(text, l)) return
         joiner.add(text, l, now, (dur * 1000).toLong())
         if (joiner.ready(now)) flush()
         else if (!TextFix.tooShort(joiner.text(), l)) emit(joiner.text(), l, false, true, 0, now)

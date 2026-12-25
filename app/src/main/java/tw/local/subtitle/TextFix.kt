@@ -9,7 +9,12 @@ object TextFix {
     private val FILLER = Regex("^(and|but|so|now|was|were|is|are|the|a|an|or|then|well|oh|ok|okay|um+|uh+|hmm+|yeah|like|that|to|of|you know|i mean)?[\\s.。,，!?…]*$", RegexOption.IGNORE_CASE)
 
     /** 「And.」「Was.」這種落單的碎字，硬翻只會翻錯 */
-    fun isFiller(t: String, l: String) = l == "en" && (FILLER.matches(t.trim()) || JUNK.matches(t.trim()))
+    fun isFiller(t: String, l: String) = l == "en" && (FILLER.matches(t.trim()) || GLUE.matches(t.trim()) || JUNK.matches(t.trim()))
+    /** 只有連接詞的碎句（And so. / And the.）單獨翻沒有意義 */
+    private val GLUE = Regex("^(?:(?:and|but|so|or|then|well|oh|ok|okay|um+|uh+|hmm+|like|the|a|to|of|because|you know|i mean)\\b[\\s,.，。…]*){2,3}$", RegexOption.IGNORE_CASE)
+    /** 沒有內容的聲音：不要拿來當一句的開頭 */
+    private val NOISE = Regex("^(?:um+|uh+|hmm+|yeah|oh|ok|okay)?[\\s.。,，!?…]*$", RegexOption.IGNORE_CASE)
+    fun isNoise(t: String, l: String) = l == "en" && (NOISE.matches(t.trim()) || JUNK.matches(t.trim()))
     /** 很短的一聲被聽成「1en」「En」這類不是字的東西 */
     private val JUNK = Regex("^(\\d+(en|an|un|in|em|m|n)|en|em|un|mm+|ah|eh|er|h+m+)[\\s.。,，]*$", RegexOption.IGNORE_CASE)
 
@@ -51,12 +56,13 @@ class Joiner {
     private fun words(): Double = if (TextFix.spaced(lang)) text().split(Regex("\\s+")).size.toDouble()
         else text().count { it.isLetterOrDigit() } / 2.0
 
-    fun ready(now: Long): Boolean {
+    /** speaking＝對方已經開口講下一段：這時不算停頓，等那一段講完再一起翻 */
+    fun ready(now: Long, speaking: Boolean = false): Boolean {
         if (parts.isEmpty()) return false
         val n = words(); val tail = parts.last()
         val w = tail.lowercase().split(Regex("\\s+")).last().filter { it in 'a'..'z' || it == '\'' }
         val whole = n >= 7 && !(lang == "en" && w in TextFix.dangling) || (n >= 3 && tail.takeLast(1) in listOf("?", "？", "!", "！"))
-        return whole || n >= 24 || now - last > 2200
+        return whole || n >= 24 || now - last > (if (speaking) 9000 else 2200)
     }
 
     fun clear() = parts.clear()
@@ -202,4 +208,49 @@ object Search {
         val s = same(zh) + "\n" + same(orig)
         return ws.all { it in s }
     }
+}
+
+/** 一行放不下的字幕怎麼斷：先看標點，沒有標點就平均分，不要最後只剩一兩個字自己一行 */
+object Wrap {
+    private const val MARKS = "，。！？；：、,!?;: "
+
+    fun split(s0: String, maxW: Float, width: (String) -> Float): List<String> {
+        val s = s0.trim().trimEnd('。', '.', '，', ',')
+        if (s.isEmpty()) return emptyList()
+        val out = ArrayList<String>()
+        var rest = s
+        while (rest.isNotEmpty()) {
+            val w = width(rest)
+            if (w <= maxW) { out += rest; break }
+            var e = 1
+            while (e < rest.length && width(rest.substring(0, e + 1)) <= maxW) e++
+            val tail = minOf(4, rest.length - e + 1)                    // 後面至少留幾個字
+            // 往回找標點，讓斷句自然（不要切得太短，也不要讓下一行只剩一兩個字）
+            var cut = 0
+            val n = Math.ceil((w / maxW).toDouble()).toInt().coerceAtLeast(2)
+            for (k in e downTo 3) {
+                // 太前面的標點只在「不會因此多出一行」時才用
+                if (k < e * 0.55 && width(rest.substring(k)) > (n - 1) * maxW) break
+                if (rest[k - 1] in MARKS && rest.length - k >= tail) { cut = k; break }
+            }
+            if (cut == 0) {
+                // 沒有標點：照剩下的長度平均分
+                cut = Math.ceil(rest.length / n.toDouble()).toInt().coerceIn(1, e)
+                // 不要從詞的中間切開：找最靠近的詞邊界（Android 內建中文斷詞）
+                val it = java.text.BreakIterator.getWordInstance(java.util.Locale.TAIWAN).apply { setText(rest) }
+                var best = -1; var b = it.first()
+                while (b != java.text.BreakIterator.DONE) {
+                    if (b in 2..e && rest.length - b >= tail && !(word(rest[b - 1]) && word(rest[b])) &&
+                        (best < 0 || Math.abs(b - cut) < Math.abs(best - cut))) best = b
+                    b = it.next()
+                }
+                if (best > 0) cut = best
+            }
+            out += rest.substring(0, cut).trim().trimEnd('，', ',', '、')
+            rest = rest.substring(cut).trimStart('，', '。', ',', ' ', '、')
+        }
+        return out.filter { it.isNotBlank() }
+    }
+
+    private fun word(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '.' || c == '\''
 }
