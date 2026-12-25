@@ -279,6 +279,7 @@ class CaptionService : Service() {
             .addAction(Notification.Action.Builder(null, "完全停止", stop).build())
             .apply { if (Transcript.enabled()) addAction(Notification.Action.Builder(null, "🔎 查證", check).build()) }
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
         if (BuildConfig.PLAY) {
             // Play 版沒有懸浮按鈕：在通知上放暫停／繼續
             val act = if (paused) ACTION_RESUME else ACTION_PAUSE
@@ -289,6 +290,8 @@ class CaptionService : Service() {
             val pick = PendingIntent.getService(this, 3, Intent(this, CaptionService::class.java).setAction(ACTION_PICK), PendingIntent.FLAG_IMMUTABLE)
             b.addAction(Notification.Action.Builder(null, "框選字幕範圍", pick).build())
         }
+        // Android 15 分享畫面時會把通知內容換成「公開版」（預設是空的，按鈕會不見）：公開版也放一樣的內容
+        b.setPublicVersion(b.build())
         return b.build()
     }
 }

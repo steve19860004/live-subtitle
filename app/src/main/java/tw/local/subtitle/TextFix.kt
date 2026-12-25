@@ -9,7 +9,9 @@ object TextFix {
     private val FILLER = Regex("^(and|but|so|now|was|were|is|are|the|a|an|or|then|well|oh|ok|okay|um+|uh+|hmm+|yeah|like|that|to|of|you know|i mean)?[\\s.。,，!?…]*$", RegexOption.IGNORE_CASE)
 
     /** 「And.」「Was.」這種落單的碎字，硬翻只會翻錯 */
-    fun isFiller(t: String, l: String) = l == "en" && FILLER.matches(t.trim())
+    fun isFiller(t: String, l: String) = l == "en" && (FILLER.matches(t.trim()) || JUNK.matches(t.trim()))
+    /** 很短的一聲被聽成「1en」「En」這類不是字的東西 */
+    private val JUNK = Regex("^(\\d+(en|an|un|in|em|m|n)|en|em|un|mm+|ah|eh|er|h+m+)[\\s.。,，]*$", RegexOption.IGNORE_CASE)
 
     /** 講到一半、只有一兩個字：這時硬翻幾乎都是錯的，等多一點字再翻 */
     fun tooShort(t: String, l: String): Boolean {
@@ -185,17 +187,19 @@ object NumCheck {
 /** 影片講到的話 → 用 Google 查證的網址 */
 object Check {
     fun url(line: String): String {
-        val q = line.replace(Regex("\\s+"), " ").trim().trimEnd('。', '.', '，', ',').take(80)
+        val q = line.replace(Regex("（[^（）]*＝[^（）]*）"), "").replace(Regex("\\s+"), " ").trim().trimEnd('。', '.', '，', ',').take(80)
         return "https://www.google.com/search?q=" + java.net.URLEncoder.encode(q, "UTF-8")
     }
 }
 
 /** 紀錄搜尋：多個關鍵字用空白分開，每個都要出現（中文或原文都算），不分大小寫 */
 object Search {
-    fun words(q: String) = q.trim().lowercase().split(Regex("[\\s　]+")).filter { it.isNotEmpty() }
+    /** 台灣／臺灣兩種寫法都找得到 */
+    private fun same(s: String) = s.lowercase().replace('臺', '台')
+    fun words(q: String) = same(q).trim().split(Regex("[\\s　]+")).filter { it.isNotEmpty() }
     fun hit(ws: List<String>, orig: String, zh: String): Boolean {
         if (ws.isEmpty()) return false
-        val s = zh.lowercase() + "\n" + orig.lowercase()
+        val s = same(zh) + "\n" + same(orig)
         return ws.all { it in s }
     }
 }

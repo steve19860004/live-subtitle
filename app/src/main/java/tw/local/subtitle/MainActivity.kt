@@ -68,10 +68,14 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); App.main.removeCallbacks(quietTick) }
 
     /** 主畫面開著時，沒聲音的提醒會自動出現／消失 */
-    private var shownQuiet: String? = null
+    private var quietView: TextView? = null
+    private fun showQuiet() {
+        val h = CaptionService.quietHint(this); val v = quietView ?: return
+        v.text = "⚠ $h"; v.visibility = if (h == null) android.view.View.GONE else android.view.View.VISIBLE
+    }
     private val quietTick = object : Runnable {
         override fun run() {
-            if (CaptionService.quietHint(this@MainActivity) != shownQuiet) render()
+            showQuiet()
             App.main.postDelayed(this, 2000)
         }
     }
@@ -214,14 +218,14 @@ class MainActivity : Activity() {
     // ---------- 畫面 ----------
     private fun render() {
         box.removeAllViews()
-        shownQuiet = CaptionService.quietHint(this)
+        quietView = null
 
         card {
             title("① 開始")
             when {
                 CaptionService.running -> {
                     txt("● 字幕執行中（${Prefs.langLabel()} → 繁中）", 14f, ok)
-                    shownQuiet?.let { txt("⚠ $it", 14f, bad) }
+                    quietView = txt("", 14f, bad); showQuiet()
                     if (Transcript.enabled()) btn("🔎 查證剛剛講的話") { recentCheck() }
                     if (CaptionService.keep()) btn("暫停字幕", true) { CaptionService.pause(this@MainActivity); App.ui(400) { render() } }
                     btn("完全停止", !CaptionService.keep()) { CaptionService.stop(this@MainActivity); App.ui(400) { render() } }
@@ -480,7 +484,7 @@ class MainActivity : Activity() {
     private fun showAround(f: java.io.File, l: Transcript.Line) {
         val all = Transcript.lines(f)
         val at = all.indexOfFirst { it.st == l.st }.coerceAtLeast(0)
-        val part = all.subList((at - 12).coerceAtLeast(0), (at + 13).coerceAtMost(all.size))
+        val part = all.subList((at - 4).coerceAtLeast(0), (at + 16).coerceAtMost(all.size))
         showText("${Transcript.date(f)} 前後文", part.joinToString("\n\n") { (if (it.st == l.st) "▶ " else "") + "[${Transcript.time(it)}] ${lineText(it)}" })
     }
 
