@@ -224,7 +224,7 @@ object Wrap {
             if (w <= maxW) { out += rest; break }
             var e = 1
             while (e < rest.length && width(rest.substring(0, e + 1)) <= maxW) e++
-            val tail = minOf(4, rest.length - e + 1)                    // 後面至少留幾個字
+            val tail = minOf(4, rest.length / 3).coerceAtLeast(1)       // 後面至少留幾個字
             // 往回找標點，讓斷句自然（不要切得太短，也不要讓下一行只剩一兩個字）
             var cut = 0
             val n = Math.ceil((w / maxW).toDouble()).toInt().coerceAtLeast(2)
@@ -240,7 +240,7 @@ object Wrap {
                 val it = java.text.BreakIterator.getWordInstance(java.util.Locale.TAIWAN).apply { setText(rest) }
                 var best = -1; var b = it.first()
                 while (b != java.text.BreakIterator.DONE) {
-                    if (b in 2..e && rest.length - b >= tail && !(word(rest[b - 1]) && word(rest[b])) &&
+                    if (b in 2..e && rest.length - b >= tail && !glued(rest[b - 1], rest[b]) &&
                         (best < 0 || Math.abs(b - cut) < Math.abs(best - cut))) best = b
                     b = it.next()
                 }
@@ -251,6 +251,9 @@ object Wrap {
         }
         return out.filter { it.isNotBlank() }
     }
+
+    /** 英文單字、數字（含 300萬、2003年 的單位）、標點前面都不能切 */
+    private fun glued(a: Char, b: Char) = (word(a) && word(b)) || (a.isDigit() && b in "十百千萬億兆年月日點分秒個元倍歲%％") || b in MARKS || (a in "第約" && b.isDigit())
 
     private fun word(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '.' || c == '\''
 }
