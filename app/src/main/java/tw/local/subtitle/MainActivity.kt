@@ -420,6 +420,7 @@ class MainActivity : Activity() {
                 btn("☕ 支持開發（贊助）", primary = true) { openUrl("https://steve19860004.github.io/timeline-macrodroid-guide/support.html?app=subtitle") }
             }
             btn("🚩 回報不當或錯誤的 AI 字幕") { Report.show(this@MainActivity) }
+            btn("🛟 黑盒子（被系統關掉的紀錄）") { tw.local.blackbox.BlackBox.open(this@MainActivity) }
             btn("🐞 回報 bug") { openUrl("https://github.com/steve19860004/live-subtitle/issues/new?template=bug.yml") }
             btn("💡 提功能建議") { openUrl("https://github.com/steve19860004/live-subtitle/issues/new?template=feature.yml") }
         }
