@@ -47,9 +47,9 @@ class CaptionService : Service() {
             val only = Prefs.str(Prefs.ONLY_PKG)
             if (only.isNotEmpty()) {
                 val name = runCatching { ctx.packageManager.run { getApplicationLabel(getApplicationInfo(only, 0)).toString() } }.getOrDefault(only)
-                return "沒收到聲音：現在只聽「$name」。看別的 App 要到 ③ 改成全部 App"
+                return "沒聲音：現在只聽「$name」。看別的 App 要到 ③ 改成全部 App"
             }
-            return if (heard) "沒收到聲音：影片暫停或靜音了嗎？"
+            return if (heard) "沒收到聲音：影片暫停了嗎？"
                    else "還沒收到聲音：請播放影片；Netflix 等 App 會禁止擷取，換 YouTube 試試"
         }
         const val KEEP = "keep_projection"
@@ -286,6 +286,7 @@ class CaptionService : Service() {
             .apply { if (Transcript.enabled()) addAction(Notification.Action.Builder(null, "🔎 查證", check).build()) }
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setGroup("caption")   // 不要和「字」的通知疊成一組，按鈕才直接看得到
         if (BuildConfig.PLAY) {
             // Play 版沒有懸浮按鈕：在通知上放暫停／繼續
             val act = if (paused) ACTION_RESUME else ACTION_PAUSE

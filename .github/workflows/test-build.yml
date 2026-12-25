@@ -67,7 +67,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         # github＝完整版 APK（放 Releases）；play＝Google Play 上架用 AAB（只放 Artifacts）
-        run: gradle :app:assembleGithubRelease :player:assembleDebug --stacktrace
+        run: gradle :app:assembleGithubRelease :app:compilePlayReleaseKotlin :player:assembleDebug --stacktrace
 
       - uses: actions/upload-artifact@v4
         with:
