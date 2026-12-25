@@ -114,6 +114,10 @@ object NumCheck {
         m.value.trim() to v * (if (m.groupValues[2].isNotEmpty()) 100 else 1) * SCALE.getValue(m.groupValues[3].lowercase())
     }.toList()
 
+    /** 10,000／10000 這種純數字（五位以上，或有千分位）：翻譯也會寫成「100萬」。四位數可能是年份，不碰 */
+    private val DIGITS = Regex("(?<![\\w.,])(\\d{1,3}(?:,\\d{3})+|\\d{5,12})(?![\\w,]|\\.\\d|[\\s-]+(?:hundred|thousand|million|billion|trillion)\\b)", RegexOption.IGNORE_CASE)
+    fun digits(text: String): List<Double> = DIGITS.findAll(text).mapNotNull { it.value.replace(",", "").toDoubleOrNull() }.filter { it >= 1000 }.toList()
+
     private fun cn(s: String): Double {
         val p = s.indexOf('點')
         if (p >= 0) {
@@ -164,7 +168,7 @@ object NumCheck {
 
     /** 給 AI 翻譯看的提示：先把數字換算好 */
     fun hint(orig: String): String {
-        val x = en(orig).map { "${it.first}＝${show(it.second)}" } +
+        val x = en(orig).map { "${it.first}＝${show(it.second)}" } + digits(orig).filter { it >= 10000 }.map { "${trim(it)}＝${show(it)}" } +
             FUZZY.mapNotNull { f -> f.r.find(orig)?.let { "${it.value}＝${f.say}" } }
         return if (x.isEmpty()) "" else "（數字：${x.joinToString("、")}）"
     }
@@ -172,7 +176,8 @@ object NumCheck {
     fun fix(orig: String, zh0: String): String {
         if (zh0.isBlank()) return zh0
         var zh = zh0
-        val want = en(orig)
+        // 純數字只改正、不加註（可能是編號）
+        val want = en(orig) + digits(orig).map { "" to it }
         val note = ArrayList<String>()
         for ((src, v) in want) {
             val nums = zh(zh)
@@ -180,7 +185,7 @@ object NumCheck {
             // 只差十倍、百倍的那個數字就是翻錯的，直接改正
             val wrong = nums.filter { n -> n.alone && n.big && want.none { near(n.v, it.second) } && n.v > 0 &&
                 Math.log10(n.v / v).let { Math.abs(it - Math.rint(it)) < 0.001 && Math.abs(it) in 0.5..4.5 } }
-            if (wrong.size == 1) zh = zh.replaceRange(wrong[0].range, show(v)) else note += "$src＝${show(v)}"
+            if (wrong.size == 1) zh = zh.replaceRange(wrong[0].range, show(v)) else if (src.isNotEmpty()) note += "$src＝${show(v)}"
         }
         for (f in FUZZY) {
             val m = f.r.find(orig) ?: continue
