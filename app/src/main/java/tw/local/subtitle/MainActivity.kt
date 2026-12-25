@@ -69,14 +69,17 @@ class MainActivity : Activity() {
 
     /** 主畫面開著時，沒聲音的提醒會自動出現／消失 */
     private var quietView: TextView? = null
+    private var shownState = 0
+    private fun state() = if (CaptionService.running) 2 else if (CaptionService.alive) 1 else 0
     private fun showQuiet() {
         val h = CaptionService.quietHint(this); val v = quietView ?: return
         v.text = "⚠ $h"; v.visibility = if (h == null) android.view.View.GONE else android.view.View.VISIBLE
     }
     private val quietTick = object : Runnable {
         override fun run() {
-            showQuiet()
-            App.main.postDelayed(this, 2000)
+            // 用「字」或通知切換了狀態：畫面跟著更新
+            if (shownState != state()) render() else showQuiet()
+            App.main.postDelayed(this, 1000)
         }
     }
 
@@ -84,7 +87,7 @@ class MainActivity : Activity() {
         super.onResume()
         if (!BubbleService.autoHide() || CaptionService.alive) BubbleService.start(this)
         render()
-        App.main.removeCallbacks(quietTick); App.main.postDelayed(quietTick, 2000)
+        App.main.removeCallbacks(quietTick); App.main.postDelayed(quietTick, 1000)
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
@@ -218,7 +221,7 @@ class MainActivity : Activity() {
     // ---------- 畫面 ----------
     private fun render() {
         box.removeAllViews()
-        quietView = null
+        quietView = null; shownState = state()
 
         card {
             title("① 開始")
