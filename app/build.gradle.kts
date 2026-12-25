@@ -9,9 +9,9 @@ android {
         applicationId = "tw.local.subtitle"
         minSdk = 29
         targetSdk = 36   // Google Play：2026-08-31 起新 App／更新都要 Android 16（API 36）
-        versionCode = 26
-        versionName = "1.12.0"
-        ndk { abiFilters += listOf("arm64-v8a") }
+        versionCode = 27
+        versionName = "1.13.0"
+        ndk { abiFilters += listOfNotNull("arm64-v8a", System.getenv("EXTRA_ABI")) }
     }
     buildFeatures { buildConfig = true }
     // 兩個版本：github＝完整功能（含 Shizuku 加強模式），放 GitHub Releases；

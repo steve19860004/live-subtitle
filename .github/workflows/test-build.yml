@@ -1,0 +1,76 @@
+name: 測試版（只編譯，不發佈）
+
+on:
+  push:
+    branches: [ 'dev-*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Accept SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Fetch sherpa-onnx native libs（onnxruntime 靜態連結，讓讀畫面用的 onnxruntime-android 自己帶一份）+ VAD model
+        env:
+          SHERPA_VER: "2.0.3"
+        run: |
+          set -e
+          mkdir -p /tmp/so app/src/main/jniLibs/arm64-v8a app/src/main/jniLibs/x86_64 app/src/main/assets
+          curl -fsSL -o /tmp/so/so.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${SHERPA_VER}/sherpa-onnx-v${SHERPA_VER}-android-static-link-onnxruntime.tar.bz2"
+          tar xjf /tmp/so/so.tar.bz2 -C /tmp/so
+          find /tmp/so -path "*arm64-v8a*" -name "*.so" -exec cp {} app/src/main/jniLibs/arm64-v8a/ \;
+          find /tmp/so -path "*/x86_64/*" -name "*.so" -exec cp {} app/src/main/jniLibs/x86_64/ \;
+          ls -la app/src/main/jniLibs/*
+          test -f app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
+          curl -fsSL -o app/src/main/assets/silero_vad.onnx "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+
+      - name: OCR 字典
+        run: |
+          set -e
+          mkdir -p ocr-models
+          B=https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/onnx
+          curl -fsSL -o ocr-models/PP-OCRv6_det_small.onnx $B/PP-OCRv6/det/PP-OCRv6_det_small.onnx
+          curl -fsSL -o ocr-models/PP-OCRv6_rec_small.onnx $B/PP-OCRv6/rec/PP-OCRv6_rec_small.onnx
+          curl -fsSL -o ocr-models/ch_PP-OCRv5_det_mobile.onnx $B/PP-OCRv5/det/ch_PP-OCRv5_det_mobile.onnx
+          for m in korean cyrillic arabic devanagari th; do curl -fsSL -o ocr-models/${m}_PP-OCRv5_rec_mobile.onnx $B/PP-OCRv5/rec/${m}_PP-OCRv5_rec_mobile.onnx; done
+          pip install -q onnxruntime==1.28.0
+          python3 ocr/testdata/extract_dicts.py ocr-models app/src/main/assets/ocr
+      - name: Prepare signing key
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::warning::尚未設定簽署金鑰 Secret，這次先用暫時簽章編譯（之後設定 Secret 後需移除舊版再裝一次）"
+          else
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "SIGNING_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          fi
+      - name: Build release APK
+        env:
+          EXTRA_ABI: x86_64   # 模擬器用，正式版不含
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        # github＝完整版 APK（放 Releases）；play＝Google Play 上架用 AAB（只放 Artifacts）
+        run: gradle :app:assembleGithubRelease --stacktrace
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LiveSubtitle-test
+          path: app/build/outputs/apk/github/release/app-github-release.apk
+          retention-days: 7

@@ -29,6 +29,8 @@ object Overlay {
     private data class Part(val zh: String, val orig: String, val ms: Long)
     private val queue = ArrayDeque<Part>()
     private var showing = false
+    /** 剛講完的一句至少留到這個時間，不會馬上被下一句的開頭蓋掉 */
+    private var holdUntil = 0L
     private val hideTask = Runnable { zhLine?.unstick(); origLine?.unstick(); setText("", "") }
     private val nextTask = Runnable { showing = false; pump() }
 
@@ -134,6 +136,7 @@ object Overlay {
     /** 邊講邊出字：直接蓋掉目前顯示，只顯示最新的尾端（一行） */
     fun live(orig: String, zh: String) = App.ui {
         val z = zhLine ?: return@ui; val o = origLine ?: return@ui
+        if (System.currentTimeMillis() < holdUntil) return@ui
         queue.clear(); App.main.removeCallbacks(nextTask); showing = false
         val oo = if (orig.trim() == zh.trim()) "" else orig
         // 邊講邊出時字幕框只會變寬、不會忽寬忽窄，文字起點固定，眼睛比較舒服
@@ -152,6 +155,7 @@ object Overlay {
         val oParts = splitProportional(o, orig, zParts.size)
         // 新句子進來就丟掉還沒播的舊段落，保持即時
         queue.clear(); App.main.removeCallbacks(nextTask); showing = false
+        holdUntil = System.currentTimeMillis() + (500 + zParts.lastOrNull().orEmpty().length * 60L).coerceAtMost(1500)
         val start = if (wasLive) (zParts.size - 1).coerceAtLeast(0) else 0
         zParts.forEachIndexed { i, s ->
             if (i < start) return@forEachIndexed
