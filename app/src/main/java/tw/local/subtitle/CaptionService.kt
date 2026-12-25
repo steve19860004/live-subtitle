@@ -200,7 +200,7 @@ class CaptionService : Service() {
                 if (!allZero) heard = true
                 val was = quietSec; quietSec = zeroMs / 1000
                 // 15 秒沒聲音提醒一次，1 分鐘再提醒一次；通知和主畫面會一直顯示到有聲音為止
-                if (quietSec != was && (quietSec == 15 || quietSec == 60)) { quietHint(this@CaptionService)?.let { Overlay.notice(it) }; renotify() }
+                if (quietSec != was && (quietSec == 15 || quietSec == 60)) { quietHint(this@CaptionService)?.let { Overlay.notice(it.substringBefore('；').substringBefore('。')) }; renotify() }
                 if (was >= 15 && quietSec == 0) renotify()
                 if (!paused) engine?.feed(b, n)
             }
