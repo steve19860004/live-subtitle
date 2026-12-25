@@ -16,6 +16,7 @@ object GeminiTr {
     private val history = ArrayDeque<Pair<String, String>>() // 最近幾句（原文, 中文），給上下文
     @Volatile private var pauseUntil = 0L
     @Volatile private var warned = false
+    @Volatile private var lastAt = 0L
 
     /** 背景執行緒呼叫；成功回繁中，失敗回 null（呼叫端改用手機翻譯） */
     fun translate(text: String, lang: String): String? {
@@ -23,11 +24,15 @@ object GeminiTr {
         if (System.currentTimeMillis() < pauseUntil) return null
         val key = Prefs.str(Prefs.KEY).trim()
         val model = Prefs.str(Prefs.MODEL, Prefs.DEFAULT_MODEL).trim().ifEmpty { Prefs.DEFAULT_MODEL }
+        // 隔太久多半是換了影片：不要拿上一部的內容當上下文
+        val now = System.currentTimeMillis()
+        if (now - lastAt > 20_000) synchronized(history) { history.clear() }
+        lastAt = now
         val ctx = synchronized(history) { history.joinToString("\n") { "${it.first} → ${it.second}" } }
         val src = if (lang in listOf("auto", "multi")) "外語" else Prefs.langLabel(lang)
         val prompt = """你是影片即時字幕翻譯。把下面這句$src 字幕翻成「台灣繁體中文」：口語自然、用台灣慣用詞、不要簡體字、不要加註解或引號，只回翻譯本身。
 語音辨識可能有錯字，請依上下文推測正確意思。
-${if (ctx.isNotEmpty()) "前面幾句（只供參考，不要重翻）：\n$ctx\n" else ""}要翻的句子：$text"""
+${if (ctx.isNotEmpty()) "前面幾句（只供參考，不要重翻）：\n$ctx\n" else ""}要翻的句子：$text${NumCheck.hint(text)}"""
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
         return try {
@@ -56,7 +61,7 @@ ${if (ctx.isNotEmpty()) "前面幾句（只供參考，不要重翻）：\n$ctx\
                 ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
                 .trim().trim('「', '」', '"')
             if (out.isEmpty()) return null
-            val zh = S2T.convert(out)
+            val zh = NumCheck.fix(text, S2T.ensureTw(out))
             synchronized(history) { history.addLast(text to zh); while (history.size > 4) history.removeFirst() }
             zh
         } catch (e: Exception) {

@@ -134,7 +134,7 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
         frames++
 
         val land = capW > capH
-        if (band != null && bandLand != land) { band = null; cand = null; candHits = 0; history.clear() }
+        if (band != null && bandLand != land) { band = null; cand = null; candHits = 0; history.clear(); Overlay.goHome() }
         val auto = Region.auto(land)
         val scanning = auto && band == null
         val rf = when {
@@ -142,6 +142,8 @@ class ScreenReader(private val ctx: Context, private val mp: MediaProjection) {
             band != null -> band!!
             else -> android.graphics.RectF(0f, 0.04f, 1f, 1f) // 掃整個畫面（略過狀態列）
         }
+        // 我們的字幕壓在原字幕上會讀不完整：自動移到上面
+        if (!scanning) { val sh = realSize().y; Overlay.avoid((rf.top * sh).toInt(), (rf.bottom * sh).toInt()) }
         val x = (rf.left * capW).toInt().coerceIn(0, capW - 2)
         val y = (rf.top * capH).toInt().coerceIn(0, capH - 2)
         val cw = ((rf.right - rf.left) * capW).toInt().coerceIn(2, capW - x)

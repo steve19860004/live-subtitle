@@ -57,12 +57,37 @@ class MainActivity : Activity() {
         scroll.addView(box)
         root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
+        if (savedInstanceState == null) openCheck(intent)
+    }
+
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); openCheck(i) }
+
+    /** 從通知按「查證」進來：列出剛剛講的幾句 */
+    private fun openCheck(i: Intent?) { if (i?.action == CaptionService.ACTION_CHECK) App.ui(300) { if (!isFinishing) recentCheck() } }
+
+    override fun onPause() { super.onPause(); App.main.removeCallbacks(quietTick) }
+
+    /** 主畫面開著時，沒聲音的提醒會自動出現／消失 */
+    private var quietView: TextView? = null
+    private var shownState = 0
+    private fun state() = if (CaptionService.running) 2 else if (CaptionService.alive) 1 else 0
+    private fun showQuiet() {
+        val h = CaptionService.quietHint(this); val v = quietView ?: return
+        v.text = "⚠ $h"; v.visibility = if (h == null) android.view.View.GONE else android.view.View.VISIBLE
+    }
+    private val quietTick = object : Runnable {
+        override fun run() {
+            // 用「字」或通知切換了狀態：畫面跟著更新
+            if (shownState != state()) render() else showQuiet()
+            App.main.postDelayed(this, 1000)
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (!BubbleService.autoHide() || CaptionService.alive) BubbleService.start(this)
         render()
+        App.main.removeCallbacks(quietTick); App.main.postDelayed(quietTick, 1000)
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
@@ -196,12 +221,15 @@ class MainActivity : Activity() {
     // ---------- 畫面 ----------
     private fun render() {
         box.removeAllViews()
+        quietView = null; shownState = state()
 
         card {
             title("① 開始")
             when {
                 CaptionService.running -> {
                     txt("● 字幕執行中（${Prefs.langLabel()} → 繁中）", 14f, ok)
+                    quietView = txt("", 14f, bad); showQuiet()
+                    if (Transcript.enabled()) btn("🔎 查證剛剛講的話") { recentCheck() }
                     if (CaptionService.keep()) btn("暫停字幕", true) { CaptionService.pause(this@MainActivity); App.ui(400) { render() } }
                     btn("完全停止", !CaptionService.keep()) { CaptionService.stop(this@MainActivity); App.ui(400) { render() } }
                 }
@@ -374,6 +402,7 @@ class MainActivity : Activity() {
             toggle("自動記錄字幕（原文＋繁中，可匯出 TXT／SRT）", Transcript.KEY, true) { render() }
             val list = Transcript.sessions()
             if (list.isEmpty()) hint("還沒有紀錄。開字幕看影片後，這裡會出現每一次的字幕紀錄（保留最近 30 筆）。")
+            if (list.isNotEmpty()) btn("🔍 搜尋所有字幕紀錄") { searchDialog() }
             list.take(8).forEach { f ->
                 btn((if (Summary.cached(f) != null) "✨ " else "📄 ") + Transcript.label(f)) { exportDialog(f) }
             }
@@ -410,23 +439,98 @@ class MainActivity : Activity() {
         val hasSum = Summary.cached(f) != null
         val opts = arrayOf(
             if (hasSum) "✨ 看 AI 重點摘要" else "✨ AI 重點摘要（Gemini，用 1 次額度）",
-            "👀 看全文",
+            "👀 看全文", "🔎 查證其中一句（用 Google 搜尋）",
             "存成 TXT（閱讀用）", "存成 SRT 雙語字幕檔", "存成 SRT 只有中文", "分享 TXT（LINE／雲端…）", "分享 SRT 雙語", "刪除這筆紀錄")
         AlertDialog.Builder(this).setTitle(Transcript.label(f)).setItems(opts) { _, i ->
             runCatching {
                 when (i) {
                     0 -> Summary.cached(f)?.let { showSummary(f, it) } ?: runSummary(f)
                     1 -> showText(Transcript.label(f), Transcript.toTxt(f))
-                    2 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "txt", Transcript.toTxt(f)))
-                    3 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, true)))
-                    4 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, false)))
-                    5 -> Transcript.share(this, f, "txt", Transcript.toTxt(f))
-                    6 -> Transcript.share(this, f, "srt", Transcript.toSrt(f, true))
-                    7 -> AlertDialog.Builder(this).setMessage("確定刪除這筆字幕紀錄？").setNegativeButton("取消", null)
+                    2 -> checkDialog("點一句來查證", f, Transcript.lines(f))
+                    3 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "txt", Transcript.toTxt(f)))
+                    4 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, true)))
+                    5 -> toast("已存到：" + Transcript.saveToDownloads(this, f, "srt", Transcript.toSrt(f, false)))
+                    6 -> Transcript.share(this, f, "txt", Transcript.toTxt(f))
+                    7 -> Transcript.share(this, f, "srt", Transcript.toSrt(f, true))
+                    8 -> AlertDialog.Builder(this).setMessage("確定刪除這筆字幕紀錄？").setNegativeButton("取消", null)
                         .setPositiveButton("刪除") { _, _ -> f.delete(); Summary.cacheFile(f).delete(); render() }.show()
                 }
             }.onFailure { toast("失敗：${it.message}") }
         }.show()
+    }
+
+    // ---------- 搜尋紀錄、查證 ----------
+    private fun lineText(l: Transcript.Line) = l.zh.ifBlank { l.orig }
+
+    /** 正在看的影片：列出剛剛講的幾句，新的在上面 */
+    private fun recentCheck() {
+        val f = Transcript.sessions().firstOrNull()
+        if (f == null) { toast(if (Transcript.enabled()) "還沒有字幕，等影片講幾句再按" else "要先到 ⑤ 打開「自動記錄字幕」"); return }
+        checkDialog("剛剛講的話，點一句來查證", f, Transcript.lines(f).takeLast(15).reversed())
+    }
+
+    private fun checkDialog(title: String, f: java.io.File, lines: List<Transcript.Line>) {
+        val list = android.widget.ListView(this)
+        list.adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, lines.map { "[${Transcript.time(it)}] ${lineText(it)}" })
+        list.setOnItemClickListener { _, _, i, _ -> lineMenu(f, lines[i]) }
+        AlertDialog.Builder(this).setTitle(title).setView(list).setPositiveButton("關閉", null).show()
+    }
+
+    private fun lineMenu(f: java.io.File, l: Transcript.Line) {
+        val body = lineText(l) + if (l.orig.isNotBlank() && l.zh.isNotBlank()) "\n\n${l.orig}" else ""
+        AlertDialog.Builder(this).setTitle("${Transcript.date(f)}　${Transcript.time(l)}").setMessage(body)
+            .setPositiveButton("🔎 用 Google 查證") { _, _ -> openUrl(Check.url(lineText(l))) }
+            .setNegativeButton("看前後文") { _, _ -> showAround(f, l) }
+            .setNeutralButton("複製") { _, _ -> copy(body) }.show()
+    }
+
+    private fun showAround(f: java.io.File, l: Transcript.Line) {
+        val all = Transcript.lines(f)
+        val at = all.indexOfFirst { it.st == l.st }.coerceAtLeast(0)
+        val part = all.subList((at - 4).coerceAtLeast(0), (at + 16).coerceAtMost(all.size))
+        showText("${Transcript.date(f)} 前後文", part.joinToString("\n\n") { (if (it.st == l.st) "▶ " else "") + "[${Transcript.time(it)}] ${lineText(it)}" })
+    }
+
+    private var searchNo = 0
+    private fun searchDialog() {
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), 0) }
+        val input = EditText(this).apply { hint = "打關鍵字（中文或原文，空白分開可打多個）"; isSingleLine = true; textSize = 15f }
+        val info = TextView(this).apply { textSize = 12.5f; setTextColor(tSub); text = "會找最近 30 筆紀錄的每一句" }
+        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, ArrayList<String>())
+        val list = android.widget.ListView(this).apply { this.adapter = adapter }
+        wrap.addView(input); wrap.addView(info)
+        wrap.addView(list, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.5f).toInt()))
+        AlertDialog.Builder(this).setTitle("🔍 搜尋字幕紀錄").setView(wrap).setPositiveButton("關閉", null).show()
+        var hits: List<Transcript.Hit> = emptyList()
+        list.setOnItemClickListener { _, _, i, _ -> hits.getOrNull(i)?.let { lineMenu(it.file, it.line) } }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: Editable?) {
+                val q = e.toString(); val no = ++searchNo
+                App.ui(250) {
+                    if (no != searchNo) return@ui      // 還在打字，等打完再找
+                    App.bg {
+                        val r = Transcript.search(q)
+                        App.ui {
+                            if (no != searchNo) return@ui
+                            hits = r
+                            adapter.clear()
+                            // 用原文搜到的，把原文也列出來，才知道為什麼找到這句
+                            val ws = Search.words(q)
+                            adapter.addAll(r.map { h ->
+                                val t = lineText(h.line)
+                                "${Transcript.date(h.file)}　${Transcript.time(h.line)}\n$t" +
+                                    if (h.line.orig.isNotBlank() && !Search.hit(ws, "", t)) "\n${h.line.orig}" else ""
+                            })
+                            info.text = when { ws.isEmpty() -> "會找最近 30 筆紀錄的每一句"; r.isEmpty() -> "找不到「${q.trim()}」"
+                                r.size >= 200 -> "先列最新的 200 句，多打幾個字可以縮小範圍"; else -> "找到 ${r.size} 句，點一句可看前後文或查證" }
+                        }
+                    }
+                }
+            }
+        })
+        input.requestFocus()
     }
 
     /** 可捲動、可選取複製的文字視窗 */

@@ -29,6 +29,8 @@ object Overlay {
     private data class Part(val zh: String, val orig: String, val ms: Long)
     private val queue = ArrayDeque<Part>()
     private var showing = false
+    /** 剛講完的一句至少留到這個時間，不會馬上被下一句的開頭蓋掉 */
+    private var holdUntil = 0L
     private val hideTask = Runnable { zhLine?.unstick(); origLine?.unstick(); setText("", "") }
     private val nextTask = Runnable { showing = false; pump() }
 
@@ -64,15 +66,18 @@ object Overlay {
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                y = Prefs.int(Prefs.POS_Y, (c.resources.displayMetrics.heightPixels * 0.08f).toInt())
+                y = homeY(c)
+                // 系統預設會替視窗移動加動畫：換句時字幕會從舊位置滑過去，看起來就是在跳
+                if (android.os.Build.VERSION.SDK_INT >= 34) setCanPlayMoveAnimation(false)
             }
             // 上下拖曳調整位置
             var downY = 0f; var startY = 0
             r.setOnTouchListener { _, e ->
                 when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { downY = e.rawY; startY = p.y }
+                    MotionEvent.ACTION_DOWN -> { dragging = true; downY = e.rawY; startY = p.y }
                     MotionEvent.ACTION_MOVE -> { p.y = (startY - (e.rawY - downY)).toInt().coerceAtLeast(0); runCatching { w.updateViewLayout(r, p) } }
-                    MotionEvent.ACTION_UP -> Prefs.put(Prefs.POS_Y, p.y)
+                    MotionEvent.ACTION_UP -> { dragging = false; Prefs.put(Prefs.POS_Y, p.y) }
+                    MotionEvent.ACTION_CANCEL -> dragging = false
                 }
                 true
             }
@@ -85,6 +90,30 @@ object Overlay {
                 applyStyle()
             }
         }
+    }
+
+    private fun homeY(c: Context) = Prefs.int(Prefs.POS_Y, (c.resources.displayMetrics.heightPixels * 0.08f).toInt())
+    private var dragging = false
+
+    /** 讀畫面模式：蓋住影片原字幕（螢幕上 top～bottom 這一帶）就會讀不完整，自動移到它上面（不改使用者設定的位置） */
+    fun avoid(top: Int, bottom: Int) {
+        val b = bounds ?: return
+        if (dragging || b.bottom <= top || b.top >= bottom) return
+        App.ui {
+            val r = root ?: return@ui; val p = lp ?: return@ui; val now = bounds ?: return@ui
+            if (dragging || now.bottom <= top || now.top >= bottom) return@ui
+            val up = now.bottom - top + 8
+            if (now.top - up < 0) return@ui      // 上面沒有空間就不動
+            p.y += up
+            runCatching { wm?.updateViewLayout(r, p) }
+        }
+    }
+
+    /** 換橫／直向：回到使用者設定的位置 */
+    fun goHome() = App.ui {
+        val r = root ?: return@ui; val p = lp ?: return@ui
+        p.y = homeY(r.context)
+        runCatching { wm?.updateViewLayout(r, p) }
     }
 
     fun hide() {
@@ -134,6 +163,7 @@ object Overlay {
     /** 邊講邊出字：直接蓋掉目前顯示，只顯示最新的尾端（一行） */
     fun live(orig: String, zh: String) = App.ui {
         val z = zhLine ?: return@ui; val o = origLine ?: return@ui
+        if (System.currentTimeMillis() < holdUntil) return@ui
         queue.clear(); App.main.removeCallbacks(nextTask); showing = false
         val oo = if (orig.trim() == zh.trim()) "" else orig
         // 邊講邊出時字幕框只會變寬、不會忽寬忽窄，文字起點固定，眼睛比較舒服
@@ -152,6 +182,7 @@ object Overlay {
         val oParts = splitProportional(o, orig, zParts.size)
         // 新句子進來就丟掉還沒播的舊段落，保持即時
         queue.clear(); App.main.removeCallbacks(nextTask); showing = false
+        holdUntil = System.currentTimeMillis() + (500 + zParts.lastOrNull().orEmpty().length * 60L).coerceAtMost(1500)
         val start = if (wasLive) (zParts.size - 1).coerceAtLeast(0) else 0
         zParts.forEachIndexed { i, s ->
             if (i < start) return@forEachIndexed
@@ -237,25 +268,7 @@ object Overlay {
         }
 
         /** 把一句切成每段都塞得進一行；優先在標點切 */
-        fun split(s0: String): List<String> {
-            val s = s0.trim().trimEnd('。', '.', '，', ',')
-            if (s.isEmpty()) return emptyList()
-            if (fill.measureText(s) <= maxW) return listOf(s)
-            val out = mutableListOf<String>()
-            var rest = s
-            val marks = "，。！？；：、,!?;: "
-            while (rest.isNotEmpty()) {
-                if (fill.measureText(rest) <= maxW) { out += rest; break }
-                var e = 1
-                while (e < rest.length && fill.measureText(rest.substring(0, e + 1)) <= maxW) e++
-                // 往回找標點，讓斷句自然（不要切得太短）
-                var cut = e
-                for (k in e downTo (e * 0.55).toInt().coerceAtLeast(1)) if (marks.indexOf(rest[k - 1]) >= 0) { cut = k; break }
-                out += rest.substring(0, cut).trim().trimEnd('，', ',', '、')
-                rest = rest.substring(cut).trimStart('，', '。', ',', ' ', '、')
-            }
-            return out.filter { it.isNotBlank() }
-        }
+        fun split(s0: String): List<String> = Wrap.split(s0, maxW) { fill.measureText(it) }
 
         override fun onMeasure(w: Int, h: Int) {
             if (text.isEmpty()) { setMeasuredDimension(1, 1); return }

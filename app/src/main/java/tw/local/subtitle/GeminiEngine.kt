@@ -21,6 +21,7 @@ class GeminiEngine : Engine {
     @Volatile private var pauseUntil = 0L
     private var worker: Thread? = null
     private var lastZh = ""
+    private var lastAt = 0L
 
     private val maxMs get() = if (Prefs.bool(Prefs.SAVER)) 10_000 else 6_000
     private val minMs get() = if (Prefs.bool(Prefs.SAVER)) 4_000 else 2_000
@@ -79,6 +80,9 @@ class GeminiEngine : Engine {
         val key = Prefs.str(Prefs.KEY).trim()
         val model = Prefs.str(Prefs.MODEL, Prefs.DEFAULT_MODEL).trim().ifEmpty { Prefs.DEFAULT_MODEL }
         val lang = Prefs.lang
+        // 隔太久多半是換了影片：不要把上一部的內容帶進來
+        if (System.currentTimeMillis() - lastAt > 20_000) lastZh = ""
+        lastAt = System.currentTimeMillis()
         val langLine = when (lang) {
             "auto", "multi" -> "語言請你自行判斷（可能是英文、日文、韓文、中文或其他語言）。"
             else -> "主要語言應是${Prefs.langLabel(lang)}。"
@@ -123,7 +127,7 @@ $task
                 ?.optJSONArray("parts")?.optJSONObject(0)?.optString("text").orEmpty()
             val j = runCatching { JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)) }.getOrNull() ?: return
             val orig = j.optString("orig").trim()
-            val zh = S2T.convert(j.optString("zh").trim())
+            val zh = NumCheck.fix(orig, S2T.ensureTw(j.optString("zh").trim()))
             if (zh.isNotEmpty() || orig.isNotEmpty()) { lastZh = zh; Overlay.sentence(orig, zh); Transcript.add(orig, zh, pcm.size / (Engine.RATE * 2f)) }
         } catch (e: Exception) {
             if (running) Overlay.notice("網路連線失敗，重試中…")

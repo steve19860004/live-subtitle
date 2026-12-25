@@ -39,10 +39,10 @@ object Transcript {
     }
 
     /** 記錄一句定稿字幕；durSec = 這句聲音長度（不知道就給 0，用字數估） */
-    fun add(orig: String, zh: String, durSec: Float = 0f): Unit = synchronized(lock) {
+    fun add(orig: String, zh: String, durSec: Float = 0f, endedAt: Long = System.currentTimeMillis()): Unit = synchronized(lock) {
         val f = file ?: return
         if (orig.isBlank() && zh.isBlank()) return
-        val now = System.currentTimeMillis() - startMs
+        val now = endedAt - startMs
         val dur = if (durSec > 0) (durSec * 1000).toLong() else (800L + maxOf(zh.length, orig.length / 3) * 180L).coerceAtMost(6000)
         val st = maxOf(lastEnd, now - dur - 300)
         val en = maxOf(st + 800, now + 1200)
@@ -63,8 +63,30 @@ object Transcript {
         dir.listFiles { x -> x.name.endsWith(".tsv") && x.length() > 0 }?.sortedByDescending { it.name } ?: emptyList()
 
     fun lines(f: File): List<Line> = f.readLines().mapNotNull {
-        val p = it.split('\t'); if (p.size < 4) null else Line(p[0].toLong(), p[1].toLong(), p[2], p[3])
+        val p = it.split('\t'); if (p.size < 4) null else Line(p[0].toLongOrNull() ?: 0, p[1].toLongOrNull() ?: 0, p[2], p[3])
     }
+
+    /** 一句字幕在哪一筆紀錄的第幾句 */
+    class Hit(val file: File, val index: Int, val line: Line)
+
+    /** 搜尋所有紀錄（中文或原文都找，新的在前面）；請在背景執行緒呼叫 */
+    fun search(q: String, max: Int = 200): List<Hit> {
+        val ws = Search.words(q)
+        val out = ArrayList<Hit>()
+        if (ws.isEmpty()) return out
+        for (f in sessions()) {
+            runCatching { lines(f) }.getOrDefault(emptyList()).forEachIndexed { i, l ->
+                if (Search.hit(ws, l.orig, l.zh)) out += Hit(f, i, l)
+            }
+            if (out.size >= max) break
+        }
+        return out.take(max)
+    }
+
+    fun time(l: Line) = hms(l.st, false)
+    fun date(f: File): String = runCatching {
+        SimpleDateFormat("M/d HH:mm", Locale.TAIWAN).format(SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).parse(f.nameWithoutExtension)!!)
+    }.getOrDefault(f.nameWithoutExtension)
 
     fun label(f: File): String {
         val n = f.nameWithoutExtension // yyyyMMdd_HHmmss

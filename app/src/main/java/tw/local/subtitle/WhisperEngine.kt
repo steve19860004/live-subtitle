@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
 class WhisperEngine : Engine {
     private val q = LinkedBlockingQueue<FloatArray>(400)
     @Volatile private var running = false
+    private val guard = LangGuard()
 
     override fun start() {
         running = true
@@ -85,6 +86,7 @@ class WhisperEngine : Engine {
                     val text = r.text.trim()
                     if (text.isEmpty() || !text.any { it.isLetterOrDigit() } || hallucination(text)) continue
                     val l = r.lang.replace(Regex("[<|>]"), "").trim().ifEmpty { if (lang.isNotEmpty()) lang else Tr.detect(text) }
+                    if (TextFix.isFiller(text, l) || (lang.isEmpty() && guard.misheard(text, l))) continue
                     deliver(text, l, seg.samples.size / 16000f)
                 }
             }

@@ -54,7 +54,7 @@ object Tr {
         if (mlkit(l) == null) return ""
         val t = synchronized(ready) { if (l in ready) translators[l] else null }
         if (t == null) { prepare(l); return null }
-        return runCatching { Tasks.await(t.translate(text), 4, TimeUnit.SECONDS) }.getOrNull()?.let { S2T.convert(it) } ?: ""
+        return runCatching { Tasks.await(t.translate(text), 4, TimeUnit.SECONDS) }.getOrNull()?.let { NumCheck.fix(text, S2T.convert(it)) } ?: ""
     }
 
     fun closeAll() = App.ui {

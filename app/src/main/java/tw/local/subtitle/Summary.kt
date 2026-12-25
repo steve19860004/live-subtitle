@@ -55,7 +55,7 @@ $text"""
                         val parts = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
                         val out = buildString { for (i in 0 until (parts?.length() ?: 0)) append(parts!!.optJSONObject(i)?.optString("text").orEmpty()) }.trim()
                         if (out.isEmpty()) throw Err("Gemini 沒有回傳內容，請稍後再試")
-                        val zh = S2T.convert(out)
+                        val zh = S2T.ensureTw(out)
                         runCatching { cacheFile(f).writeText(zh) }
                         return zh
                     }

@@ -33,6 +33,25 @@ class CaptionService : Service() {
         const val ACTION_PAUSE = "pause"
         const val ACTION_RESUME = "resume"
         const val ACTION_PICK = "pick_region"
+        const val ACTION_CHECK = "check"
+        /** 已經幾秒沒有收到任何聲音（0＝有聲音） */
+        @Volatile var quietSec = 0
+            private set
+        /** 這次開字幕後有沒有收到過聲音 */
+        @Volatile var heard = false
+            private set
+
+        /** 一直沒聲音時的白話說明（給字幕、通知、主畫面共用）；正常時回 null */
+        fun quietHint(ctx: Context): String? {
+            if (!running || Prefs.source != "audio" || quietSec < 15) return null
+            val only = Prefs.str(Prefs.ONLY_PKG)
+            if (only.isNotEmpty()) {
+                val name = runCatching { ctx.packageManager.run { getApplicationLabel(getApplicationInfo(only, 0)).toString() } }.getOrDefault(only)
+                return "沒聲音：現在只聽「$name」。看別的 App 要到 ③ 改成全部 App"
+            }
+            return if (heard) "沒收到聲音：影片暫停了嗎？"
+                   else "還沒收到聲音：請播放影片；Netflix 等 App 會禁止擷取，換 YouTube 試試"
+        }
         const val KEEP = "keep_projection"
 
         fun keep() = Prefs.bool(KEEP, true)
@@ -170,14 +189,19 @@ class CaptionService : Service() {
         Thread {
             val b = ByteArray(3200) // 100ms
             var zeroMs = 0
+            quietSec = 0; heard = false
             while (loop) {
                 val n = r.read(b, 0, b.size)
                 if (n <= 0) { Thread.sleep(20); continue }
                 // 長時間完全無訊號：可能影片暫停，或該 App 禁止擷取聲音
                 var allZero = true
                 for (k in 0 until n) if (b[k].toInt() != 0) { allZero = false; break }
-                zeroMs = if (allZero) zeroMs + 100 else 0
-                if (zeroMs == 15_000) Overlay.notice("沒收到聲音：影片暫停中，或此 App 禁止擷取聲音")
+                if (allZero && !paused) zeroMs += n / 32 else zeroMs = 0
+                if (!allZero) heard = true
+                val was = quietSec; quietSec = zeroMs / 1000
+                // 15 秒沒聲音提醒一次，1 分鐘再提醒一次；通知和主畫面會一直顯示到有聲音為止
+                if (quietSec != was && (quietSec == 15 || quietSec == 60)) { quietHint(this@CaptionService)?.let { Overlay.notice(it.substringBefore('；').substringBefore('。')) }; renotify() }
+                if (was >= 15 && quietSec == 0) renotify()
                 if (!paused) engine?.feed(b, n)
             }
         }.apply { isDaemon = true; name = "capture"; start() }
@@ -204,8 +228,12 @@ class CaptionService : Service() {
         refreshTile()
     }
 
+    private fun renotify() = App.ui {
+        if (alive) runCatching { getSystemService(android.app.NotificationManager::class.java).notify(1, notif()) }
+    }
+
     private fun stopCapture() {
-        loop = false
+        loop = false; quietSec = 0
         runCatching { record?.stop() }; runCatching { record?.release() }; record = null
         runCatching { engine?.stop() }; engine = null
         runCatching { screen?.stop() }; screen = null
@@ -231,9 +259,17 @@ class CaptionService : Service() {
         TileService.requestListeningState(this, ComponentName(this, SubtitleTile::class.java))
     }
 
-    private fun notif(): Notification {
+    /**
+     * Android 15 分享畫面時會把通知內容換成「公開版」（預設是空的，按鈕會不見）：公開版也放一樣的內容。
+     * 兩份要各自建立：Builder.build() 回傳的是同一個物件，指到自己會無限循環當機。
+     */
+    private fun notif(): Notification = buildNotif().also { it.publicVersion = buildNotif() }
+
+    private fun buildNotif(): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, CaptionService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val check = PendingIntent.getActivity(this, 5, Intent(this, MainActivity::class.java).setAction(ACTION_CHECK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE)
         val mode = when {
             Prefs.source == "screen" -> "讀畫面字幕"
             Prefs.engine == "gemini" -> "Gemini"
@@ -243,11 +279,14 @@ class CaptionService : Service() {
         val b = Notification.Builder(this, App.CH)
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle(if (!paused) "繁中字幕執行中" else if (BuildConfig.PLAY) "繁中字幕已暫停（點「繼續」或快速設定開關）" else "繁中字幕已暫停（點懸浮按鈕「字」繼續）")
-            .setContentText(screen?.status ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式")
-            .setStyle(Notification.BigTextStyle().bigText(screen?.status?.let { "${Prefs.langLabel()} → 繁中｜$mode\n$it" } ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式"))
+            .setContentText(screen?.status ?: quietHint(this) ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式")
+            .setStyle(Notification.BigTextStyle().bigText(screen?.status?.let { "${Prefs.langLabel()} → 繁中｜$mode\n$it" } ?: quietHint(this) ?: "${Prefs.langLabel()} → 繁體中文｜$mode 模式"))
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "完全停止", stop).build())
+            .apply { if (Transcript.enabled()) addAction(Notification.Action.Builder(null, "🔎 查證", check).build()) }
             .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setGroup("caption")   // 不要和「字」的通知疊成一組，按鈕才直接看得到
         if (BuildConfig.PLAY) {
             // Play 版沒有懸浮按鈕：在通知上放暫停／繼續
             val act = if (paused) ACTION_RESUME else ACTION_PAUSE

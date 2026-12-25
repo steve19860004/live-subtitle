@@ -45,6 +45,15 @@ object S2T {
     fun convert(s: String): String {
         if (s.isEmpty()) return s
         warmUp()
-        return apply(tw!!, apply(st!!, s))
+        return tidy(apply(tw!!, apply(st!!, s)))
+    }
+
+    /** 台灣寫法：羣→群、萬億→兆；已經是「演算法」的字不要再變成「演演算法」 */
+    fun tidy(s: String) = s.replace("羣", "群").replace("萬億", "兆").replace("演演算法", "演算法")
+
+    /** AI 的輸出多半已經是台灣繁體，再轉一次反而會轉錯；裡面有簡體字才轉 */
+    fun ensureTw(s: String): String {
+        val enc = runCatching { java.nio.charset.Charset.forName("Big5").newEncoder() }.getOrNull() ?: return convert(s)
+        return if (s.any { it in '\u4e00'..'\u9fff' && !enc.canEncode(it) }) convert(s) else tidy(s)
     }
 }

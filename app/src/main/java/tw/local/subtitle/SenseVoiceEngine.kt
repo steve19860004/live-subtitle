@@ -93,7 +93,9 @@ class SenseVoiceEngine : Engine {
         }
         try {
             while (running) {
-                val chunk = q.poll(200, TimeUnit.MILLISECONDS) ?: continue
+                val chunk = q.poll(200, TimeUnit.MILLISECONDS)
+                if (!joiner.empty && joiner.ready(System.currentTimeMillis(), vad.isSpeechDetected())) flush()  // 停頓超過 2 秒：這句就是講完了
+                if (chunk == null) continue
                 buf += chunk
                 var off = 0
                 while (buf.size - off >= win) {
@@ -151,13 +153,40 @@ class SenseVoiceEngine : Engine {
     // 自動偵測時，連續幾句都是同一種外語 → 提醒直接選該語言會更準（只提醒一次）
     private var sameLang = ""; private var sameCount = 0; private var hinted = false
 
-    /** final=false 是「講到一半」的即時字幕；舊的翻譯結果晚回來就丟掉 */
+    private val joiner = Joiner()
+    private val guard = LangGuard()
+
+    /** 辨識出一段文字：外語的碎句先湊成一句再翻，中文直接出 */
     private fun deliver(text: String, tag: String, final: Boolean, wasLive: Boolean, dur: Float = 0f) {
         val l = langOf(tag, text)
+        val now = System.currentTimeMillis()
+        if (Prefs.lang == "auto" && (if (final) guard.misheard(text, l) else guard.peek(text, l))) return
+        if (!joiner.empty && joiner.lang != l) flush()      // 換語言了：前面湊到一半的先出
+        if (l == "zh") { emit(text, l, final, wasLive, now - (dur * 1000).toLong(), now); return }
+        if (!final) {
+            // 講到一半：把前面湊到一半的接在前面，畫面才不會一直換短句
+            val t = if (joiner.empty) text else joiner.preview(text)
+            if (!TextFix.tooShort(t, l)) emit(t, l, false, true, 0, now)
+            return
+        }
+        if (joiner.empty && TextFix.isNoise(text, l)) return
+        joiner.add(text, l, now, (dur * 1000).toLong())
+        if (joiner.ready(now)) flush()
+        else if (!TextFix.tooShort(joiner.text(), l)) emit(joiner.text(), l, false, true, 0, now)
+    }
+
+    private fun flush() {
+        val t = joiner.text(); val l = joiner.lang; val a = joiner.from; val b = joiner.to
+        joiner.clear()
+        if (t.isNotBlank() && !TextFix.isFiller(t, l)) emit(t, l, true, Prefs.liveIntervalMs > 0, a, b)
+    }
+
+    /** final=false 是「講到一半」的即時字幕；舊的翻譯結果晚回來就丟掉 */
+    private fun emit(text: String, l: String, final: Boolean, wasLive: Boolean, from: Long, to: Long) {
         val my = ++seq
         fun show(orig: String, zh: String) {
             if (!final && my != seq) return  // 講到一半的舊結果才丟；整句的一定要顯示
-            if (final) { Overlay.sentence(orig, zh, wasLive); Transcript.add(orig, zh, dur) } else Overlay.live(orig, zh)
+            if (final) { Overlay.sentence(orig, zh, wasLive); Transcript.add(orig, zh, (to - from) / 1000f, to) } else Overlay.live(orig, zh)
         }
         if (final && Prefs.lang == "auto" && l != "zh" && !hinted) {
             if (l == sameLang) sameCount++ else { sameLang = l; sameCount = 1 }
@@ -179,7 +208,7 @@ class SenseVoiceEngine : Engine {
             val t = translators[l]
             if (t == null || l !in ready) { prepareTranslator(l); show(text, ""); return@ui }
             t.translate(text)
-                .addOnSuccessListener { zh -> App.bg { show(text, S2T.convert(zh)) } }
+                .addOnSuccessListener { zh -> App.bg { show(text, NumCheck.fix(text, S2T.convert(zh))) } }
                 .addOnFailureListener { show(text, "") }
         }
     }
