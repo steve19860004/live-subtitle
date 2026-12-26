@@ -228,10 +228,11 @@ class MainActivity : Activity() {
             when {
                 CaptionService.running -> {
                     txt("● 字幕執行中（${Prefs.langLabel()} → 繁中）", 14f, ok)
-                    quietView = txt("", 14f, bad); showQuiet()
-                    if (Transcript.enabled()) btn("🔎 查證剛剛講的話") { recentCheck() }
+                    // 暫停／完全停止固定在最上面，位置不會因為下面的提醒或查證按鈕而移動，避免按錯
                     if (CaptionService.keep()) btn("暫停字幕", true) { CaptionService.pause(this@MainActivity); App.ui(400) { render() } }
                     btn("完全停止", !CaptionService.keep()) { CaptionService.stop(this@MainActivity); App.ui(400) { render() } }
+                    if (Transcript.enabled()) btn("🔎 查證剛剛講的話") { recentCheck() }
+                    quietView = txt("", 14f, bad); showQuiet()
                 }
                 CaptionService.alive -> {
                     txt("● 字幕暫停中（授權保留，繼續不用再確認）", 14f, accent)
