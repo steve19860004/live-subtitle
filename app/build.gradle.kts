@@ -9,8 +9,8 @@ android {
         applicationId = "tw.local.subtitle"
         minSdk = 29
         targetSdk = 36   // Google Play：2026-08-31 起新 App／更新都要 Android 16（API 36）
-        versionCode = 27
-        versionName = "1.13.0"
+        versionCode = 28
+        versionName = "1.13.1"
         ndk { abiFilters += listOfNotNull("arm64-v8a", System.getenv("EXTRA_ABI")) }
     }
     buildFeatures { buildConfig = true }
